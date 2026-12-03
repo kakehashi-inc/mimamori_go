@@ -20,6 +20,25 @@ mimamori は、各ホストで指定した OS のユーザーの権限で行わ�
 - 監視対象の各ホストで auditd が動いていること（セントラルのホストでは内蔵エージェントを使う場合だけ）
 - 通知に使う SMTP サーバー
 
+### 導入
+
+セントラルのホストで、サーバー名を設定し、最初の管理者を作って起動します。
+
+```bash
+./mimamori central config set server_names central.example.com
+./mimamori central init-admin --email admin@example.com --display-name Admin
+./mimamori central start
+```
+
+ブラウザで `https://<セントラル>:9580` を開き、`central init-admin` が表示したパスワードでログインして、監視ルールの作成とトークンの発行を行います。
+
+監視対象の各ホストで、エージェントを登録して起動します。`agent init` がトークンの値を尋ねます。
+
+```bash
+./mimamori agent init --central-host central.example.com
+./mimamori agent start
+```
+
 ### 起動と停止
 
 各コマンドの使い方は [コマンドリファレンス](Documents/CommandReference-ja.md) を参照してください。

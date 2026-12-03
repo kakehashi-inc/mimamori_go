@@ -2,7 +2,6 @@ package workers
 
 import (
 	"bytes"
-	"log"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -193,7 +192,7 @@ func TestUIModules(t *testing.T) {
 func TestWebAssetsWithoutManifest(t *testing.T) {
 	e := newTestEnv(t)
 	var logs bytes.Buffer
-	e.c.logger = log.New(&logs, "", 0)
+	e.c.logger = bareLogger(&logs)
 	e.c.spaFS = testSPA(false)
 	e.web = e.c.webHandler()
 	if n := strings.Count(logs.String(), "\n"); n != 1 || !strings.Contains(logs.String(), "manifest not found") {

@@ -3,7 +3,6 @@ package modules
 import (
 	"encoding/json"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -440,7 +439,8 @@ func TestPanicInAPipeReader(t *testing.T) {
 	dir := t.TempDir()
 	after := filepath.Join(dir, "after")
 	var logged lockedLog
-	held := leftoverPipes{logf: logged.logger().Printf}
+	rt := &AgentRuntime{Logger: logged.logger()}
+	held := leftoverPipes{logf: rt.errorf}
 	var injected atomic.Bool
 	leftoverRead = func(f *os.File, b []byte) (int, error) {
 		if injected.CompareAndSwap(false, true) {
@@ -512,7 +512,7 @@ func TestPanicInScheduledRunBetweenCommands(t *testing.T) {
 	rt.loc = time.UTC
 	now := base.Add(-time.Minute)
 	rt.clock = func() time.Time { return now }
-	rt.Logger = log.New(&panicWriter{on: "started (schedule"}, "", 0)
+	rt.Logger = bareLogger(&panicWriter{on: "started (schedule"})
 	d := testSet(1, PurposeRunOnly, "echo one", "echo two")
 	d.Schedule, d.RunMode = &CommandSchedule{Kind: ScheduleEveryMinutes, Every: 5}, RunModeSchedule
 	rt.storeCommandDefinitions(defsOf(d))

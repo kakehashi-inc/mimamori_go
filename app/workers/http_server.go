@@ -3,7 +3,7 @@ package workers
 import (
 	"context"
 	"crypto/tls"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 
@@ -29,8 +29,8 @@ func connOf(ctx context.Context) *modules.IdleConn {
 // connections' idle time alone (modules.IdleConn, given by the listener of
 // connLimit). Handlers learn the peer address (r.RemoteAddr), the local
 // address (http.LocalAddrContextKey) and the TLS state (r.TLS) from the
-// library.
-func newHTTPServer(handler http.Handler, admit func(*http.Request) bool, tlsCfg *tls.Config, budget *bodyBudget, logger *log.Logger) *http.Server {
+// library. The library's own log lines go to logger at the level Warn.
+func newHTTPServer(handler http.Handler, admit func(*http.Request) bool, tlsCfg *tls.Config, budget *bodyBudget, logger *slog.Logger) *http.Server {
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)
 	return &http.Server{
@@ -41,7 +41,7 @@ func newHTTPServer(handler http.Handler, admit func(*http.Request) bool, tlsCfg 
 		MaxHeaderValueCount:          modules.MaxHeadBytes,
 		TLSConfig:                    tlsCfg,
 		Protocols:                    protocols,
-		ErrorLog:                     logger,
+		ErrorLog:                     slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 		DisableGeneralOptionsHandler: true,
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
 			if tc, ok := c.(*tls.Conn); ok {

@@ -414,7 +414,6 @@ func TestCLIChangeNeedsHistory(t *testing.T) {
 		SetDataDir(dir)
 		refuseHistory(t, dir)
 		before := snapshot(t, dir)
-		stdin = bufio.NewReader(strings.NewReader("Admin-pass-123\n"))
 		err := (&CentralInitAdminCmd{Email: "root@example.com", DisplayName: "Root", Language: "auto"}).Run()
 		wantCode(t, err, ExitConfig)
 		if after := snapshot(t, dir); after != before {
@@ -425,7 +424,6 @@ func TestCLIChangeNeedsHistory(t *testing.T) {
 	t.Run("others", func(t *testing.T) {
 		dir := t.TempDir()
 		SetDataDir(dir)
-		stdin = bufio.NewReader(strings.NewReader("Admin-pass-123\n"))
 		if err := (&CentralInitAdminCmd{Email: "root@example.com", DisplayName: "Root", Language: "auto"}).Run(); err != nil {
 			t.Fatal(err)
 		}
@@ -468,7 +466,7 @@ func TestCLIChangeNeedsHistory(t *testing.T) {
 		}
 		db.Close()
 		before := dbState(t, path)
-		stdin = bufio.NewReader(strings.NewReader("Admin-pass-123\nAdmin-pass-123\n"))
+		stdin = bufio.NewReader(strings.NewReader("Admin-pass-123\n"))
 		for _, run := range []func() error{
 			(&CentralInitAdminCmd{Email: "root@example.com", DisplayName: "Root", Language: "auto"}).Run,
 			(&CentralResetPasswordCmd{Email: "root@example.com"}).Run,

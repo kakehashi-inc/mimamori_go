@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"log"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -42,7 +41,7 @@ func identityAgent(t *testing.T, e *testEnv, name string) (string, *models.Agent
 	t.Helper()
 	var logs bytes.Buffer
 	var logMu sync.Mutex
-	e.c.logger = log.New(lockedWriter{&logs, &logMu}, "", 0)
+	e.c.logger = bareLogger(lockedWriter{&logs, &logMu})
 	tok, a, tdb := commandAgent(t, e, name)
 	body := commandSetBody("s", "collect_output")
 	body["os_user"] = "svc"

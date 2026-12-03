@@ -498,7 +498,7 @@ func (c *core) handleDeleteCommandSet(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	if err != nil {
-		c.logger.Printf("run requests of the deleted command set %d of %s: %v", stored.ID, c.agentDisplayName(a), err)
+		c.warnf("run requests of the deleted command set %d of %s: %v", stored.ID, c.agentDisplayName(a), err)
 	}
 	detail := []modules.Msg{modules.M("history.detail.command_set", "set", stored.ID)}
 	for _, id := range discarded {

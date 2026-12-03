@@ -12,7 +12,6 @@ import (
 	"crypto/x509/pkix"
 	"fmt"
 	"io"
-	"log"
 	"math/big"
 	"net"
 	"net/http"
@@ -117,7 +116,7 @@ func startServe(t *testing.T, o serveOpts) *serveEnv {
 	}
 	e := newTestEnv(t)
 	s := &serveEnv{t: t, e: e, idle: o.idle, lim: newConnLimit(o.places), budget: newBodyBudget(o.budget), logs: &lockedBuffer{}, baselineCnt: 2}
-	logger := log.New(s.logs, "", 0)
+	logger := bareLogger(s.logs)
 	webLn, err := listenTCP(o.listen)
 	if err != nil {
 		t.Fatal(err)

@@ -26,7 +26,7 @@ func (c *core) periodicSteps() []periodicStep {
 		{name: "configuration", every: modules.PeriodicTick, run: func(time.Time) { c.reloadConfig() }},
 		{name: "certificates", every: modules.PeriodicTick, run: func(time.Time) {
 			if err := c.manageCertificates(); err != nil {
-				c.logger.Printf("certificates: %v", err)
+				c.warnf("certificates: %v", err)
 			}
 		}},
 		{name: "tokens", every: modules.PeriodicTick, run: c.processTokenExpiry},
@@ -76,7 +76,7 @@ func (c *core) startPeriodic(steps []periodicStep, stop <-chan struct{}) (wait f
 func (c *core) runStep(s periodicStep, now time.Time) {
 	defer func() {
 		if v := recover(); v != nil {
-			c.logger.Printf("periodic %s: panic: %v\n%s", s.name, v, debug.Stack())
+			c.errorf("periodic %s: panic: %v\n%s", s.name, v, debug.Stack())
 		}
 	}()
 	s.run(now)

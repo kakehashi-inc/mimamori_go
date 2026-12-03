@@ -89,12 +89,12 @@ func (rt *AgentRuntime) loadCommandDefinitions() {
 	}
 	var defs CommandDefinitions
 	if err := json.Unmarshal([]byte(v), &defs); err != nil {
-		rt.logf("the stored command set definitions cannot be read (they are delivered again): %v", err)
+		rt.warnf("the stored command set definitions cannot be read (they are delivered again): %v", err)
 		return
 	}
 	_, valid, scheduled := checkDefinitions(&defs)
 	if err := rt.DB.Write(func(tx models.Writer) error { return armSchedules(tx, scheduled, rt.now().Unix()) }); err != nil {
-		rt.logf("the stored command set definitions: storing their schedule states failed (the states stored before are used): %v", err)
+		rt.warnf("the stored command set definitions: storing their schedule states failed (the states stored before are used): %v", err)
 	}
 	rt.sched.acceptDefinitions(&defs, valid)
 }
@@ -112,7 +112,7 @@ func (rt *AgentRuntime) storeCommandDefinitions(defs *CommandDefinitions) bool {
 	}
 	b, err := json.Marshal(defs)
 	if err != nil {
-		rt.logf("command set definitions not stored: %v", err)
+		rt.warnf("command set definitions not stored: %v", err)
 		return false
 	}
 	problems, valid, scheduled := checkDefinitions(defs)
@@ -124,13 +124,13 @@ func (rt *AgentRuntime) storeCommandDefinitions(defs *CommandDefinitions) bool {
 		}
 		return armSchedules(tx, scheduled, now)
 	}); err != nil {
-		rt.logf("command set definitions not stored (the central delivers them again): %v", err)
+		rt.warnf("command set definitions not stored (the central delivers them again): %v", err)
 		return false
 	}
 	for _, p := range problems {
-		rt.logf("command set %q is not run: %s", p.SetName, M("common.problems", "problems", firstProblems(p.ProblemsI18n, 5)).Text())
+		rt.errorf("command set %q is not run: %s", p.SetName, M("common.problems", "problems", firstProblems(p.ProblemsI18n, 5)).Text())
 	}
-	rt.logf("command set definitions received: %d set(s)", len(defs.Sets))
+	rt.infof("command set definitions received: %d set(s)", len(defs.Sets))
 	rt.sched.acceptDefinitions(defs, valid)
 	return true
 }
@@ -225,7 +225,7 @@ func (rt *AgentRuntime) runCommandJob(job *commandJob) (started bool) {
 	run := &commandRun{job: job, collect: job.def.Purpose == PurposeCollectOutput}
 	defer func() {
 		if v := recover(); v != nil {
-			rt.logf("worker panic: %v\n%s", v, debug.Stack())
+			rt.errorf("worker panic: %v\n%s", v, debug.Stack())
 			rt.closeAfterPanic(run)
 			started = run.started
 		}
@@ -238,13 +238,13 @@ func (rt *AgentRuntime) executeRun(run *commandRun) bool {
 	job := run.job
 	def := job.def
 	if isClosed(rt.stop) {
-		rt.logf("command set %q not started: the agent stops", def.Name)
+		rt.infof("command set %q not started: the agent stops", def.Name)
 		return false
 	}
 	now := rt.now().Unix()
 	uid, err := RandomHex(16)
 	if err != nil {
-		rt.logf("command set %q not run: %v", def.Name, err)
+		rt.errorf("command set %q not run: %v", def.Name, err)
 		return false
 	}
 	run.uid = uid
@@ -301,14 +301,14 @@ func (rt *AgentRuntime) executeRun(run *commandRun) bool {
 		}
 		return false
 	case errors.As(err, &stopped):
-		rt.logf("command set %q not started: the agent stops%s", def.Name, stopped.cause("recording its start failed"))
+		rt.infof("command set %q not started: the agent stops%s", def.Name, stopped.cause("recording its start failed"))
 		return false
 	case err != nil:
-		rt.logf("command set %q not run: recording its start failed: %v", def.Name, err)
+		rt.errorf("command set %q not run: recording its start failed: %v", def.Name, err)
 		return false
 	}
 	run.started = true
-	rt.logf("command set %q started (%s, run %s)", def.Name, job.trigger, uid)
+	rt.infof("command set %q started (%s, run %s)", def.Name, job.trigger, uid)
 
 	for i := range def.Commands {
 		// No command starts after the stop: the run is closed as
@@ -318,7 +318,7 @@ func (rt *AgentRuntime) executeRun(run *commandRun) bool {
 		}
 		c := &def.Commands[i]
 		run.cur = startCommand(CommandExecInput{Position: i, OSUser: def.OSUser, WorkDir: def.WorkDir, Command: c,
-			CollectOutput: run.collect, KillGrace: rt.cmdKillGrace, Stop: rt.stop, Logf: rt.logf, Leftover: rt.leftovers.add})
+			CollectOutput: run.collect, KillGrace: rt.cmdKillGrace, Stop: rt.stop, Logf: rt.warnf, Leftover: rt.leftovers.add})
 		// The command is known to the run (run.cur) before anything else is
 		// done, so that a panic from here on waits for it, or gives it up
 		// when it was not released (closeAfterPanic).
@@ -333,7 +333,7 @@ func (rt *AgentRuntime) executeRun(run *commandRun) bool {
 			// Processes of the command could not be ended: the set does not
 			// start again while they run (as after a panic, leaveCommand).
 			rt.sched.hold(def.ID, run.cur.pgid())
-			rt.logf("command set %q: command %d of run %s could not be ended; the set does not start until its process group %d is gone",
+			rt.warnf("command set %q: command %d of run %s could not be ended; the set does not start until its process group %d is gone",
 				def.Name, i+1, uid, run.cur.pgid())
 		}
 		res := run.cur.result(run.collect)
@@ -358,9 +358,9 @@ func (rt *AgentRuntime) executeRun(run *commandRun) bool {
 		}
 		if err := rt.storeRunReport(run, fmt.Sprintf("command set %q: the result of command %d of run %s", def.Name, i+1, uid), rep); err != nil {
 			if last {
-				rt.logf("command set %q: recording the end of run %s failed (the next start reports it as interrupted): %v", def.Name, uid, err)
+				rt.errorf("command set %q: recording the end of run %s failed (the next start reports it as interrupted): %v", def.Name, uid, err)
 			} else {
-				rt.logf("command set %q: recording the result of command %d of run %s failed: %v", def.Name, i+1, uid, err)
+				rt.warnf("command set %q: recording the result of command %d of run %s failed: %v", def.Name, i+1, uid, err)
 				run.unstored = rep.Results
 			}
 		} else {
@@ -385,7 +385,7 @@ func (rt *AgentRuntime) executeRun(run *commandRun) bool {
 		}
 		run.finish(rt, &rep, reason)
 		if err := rt.storeRunReport(run, fmt.Sprintf("command set %q: the end of run %s", def.Name, uid), rep); err != nil {
-			rt.logf("command set %q: recording the end of run %s failed (the next start reports it as interrupted): %v", def.Name, uid, err)
+			rt.errorf("command set %q: recording the end of run %s failed (the next start reports it as interrupted): %v", def.Name, uid, err)
 		} else {
 			rt.logFinished(def, &rep)
 		}
@@ -398,10 +398,10 @@ func (rt *AgentRuntime) executeRun(run *commandRun) bool {
 // its reason when it has one.
 func (rt *AgentRuntime) logFinished(def *CommandSetDef, rep *CommandRunReport) {
 	if rep.Reason != "" {
-		rt.logf("command set %q finished: %s (%s)", def.Name, rep.State, rep.Reason)
+		rt.infof("command set %q finished: %s (%s)", def.Name, rep.State, rep.Reason)
 		return
 	}
-	rt.logf("command set %q finished: %s", def.Name, rep.State)
+	rt.infof("command set %q finished: %s", def.Name, rep.State)
 }
 
 // recordCommandStart records the command at position pos of the run that
@@ -421,7 +421,7 @@ func (rt *AgentRuntime) recordCommandStart(run *commandRun, pos int) bool {
 	}
 	boot, err := currentBoot()
 	if err != nil {
-		rt.logf("command set %q: command %d of run %s: %v; its process group is recorded without it", def.Name, pos+1, run.uid, err)
+		rt.warnf("command set %q: command %d of run %s: %v; its process group is recorded without it", def.Name, pos+1, run.uid, err)
 	}
 	err = rt.storeRunStart(fmt.Sprintf("command set %q: the start of command %d of run %s", def.Name, pos+1, run.uid), func() error {
 		return rt.DB.Write(func(tx models.Writer) error {
@@ -436,14 +436,14 @@ func (rt *AgentRuntime) recordCommandStart(run *commandRun, pos int) bool {
 	var stopped *stoppedBeforeRecord
 	switch {
 	case errors.As(err, &stopped):
-		rt.logf("command set %q: command %d of run %s not started: the agent stops%s", def.Name, pos+1, run.uid,
+		rt.infof("command set %q: command %d of run %s not started: the agent stops%s", def.Name, pos+1, run.uid,
 			stopped.cause("recording its start failed"))
 		return false
 	case err != nil:
-		rt.logf("command set %q: recording the start of command %d of run %s failed, it is not run: %v", def.Name, pos+1, run.uid, err)
+		rt.errorf("command set %q: recording the start of command %d of run %s failed, it is not run: %v", def.Name, pos+1, run.uid, err)
 		return false
 	case isClosed(rt.stop):
-		rt.logf("command set %q: command %d of run %s not started: the agent stops", def.Name, pos+1, run.uid)
+		rt.infof("command set %q: command %d of run %s not started: the agent stops", def.Name, pos+1, run.uid)
 		return false
 	}
 	return true
@@ -477,7 +477,7 @@ func (rt *AgentRuntime) closeAfterPanic(run *commandRun) {
 			}
 		}) {
 			rt.leaveCommand(run)
-			rt.logf("command set %q: run %s is left unfinished (the next start reports it as interrupted)", def.Name, run.uid)
+			rt.errorf("command set %q: run %s is left unfinished (the next start reports it as interrupted)", def.Name, run.uid)
 			return
 		}
 	}
@@ -491,12 +491,12 @@ func (rt *AgentRuntime) closeAfterPanic(run *commandRun) {
 	if rt.recovered("worker panic", func() {
 		run.finish(rt, &rep, ReasonInternalError)
 		if err := rt.storeRunReport(run, fmt.Sprintf("command set %q: the end of run %s", def.Name, run.uid), rep); err != nil {
-			rt.logf("command set %q: recording the end of run %s failed (the next start reports it as interrupted): %v", def.Name, run.uid, err)
+			rt.errorf("command set %q: recording the end of run %s failed (the next start reports it as interrupted): %v", def.Name, run.uid, err)
 			return
 		}
 		rt.logFinished(def, &rep)
 	}) {
-		rt.logf("command set %q: run %s is left unfinished (the next start reports it as interrupted)", def.Name, run.uid)
+		rt.errorf("command set %q: run %s is left unfinished (the next start reports it as interrupted)", def.Name, run.uid)
 	}
 	run.closed = true
 }
@@ -517,7 +517,7 @@ func (rt *AgentRuntime) leaveCommand(run *commandRun) {
 	}
 	if pgid := p.pgid(); pgid > 0 {
 		rt.sched.hold(run.job.def.ID, pgid)
-		rt.logf("command set %q: its command may still run as process group %d; the set does not start until that group is gone",
+		rt.warnf("command set %q: its command may still run as process group %d; the set does not start until that group is gone",
 			run.job.def.Name, pgid)
 	}
 	if p.r != nil && !p.done {
@@ -591,7 +591,7 @@ func (rt *AgentRuntime) writeRunRecord(what string, afterStop bool, write func()
 			}
 			return &stoppedBeforeRecord{last: last}
 		}
-		rt.logf("%s: storing it failed, tried again in %s: %v", what, wait, err)
+		rt.warnf("%s: storing it failed, tried again in %s: %v", what, wait, err)
 		t := time.NewTimer(wait)
 		select {
 		case <-rt.stop:
@@ -649,7 +649,7 @@ func (rt *AgentRuntime) recoverInterruptedRuns() ([]*interruptedRun, error) {
 	for _, e := range runs {
 		if e.RunningPgid > 0 && bootErr == nil && sameBoot(parseHostBoot(e.RunningBoot), boot) && groupExists(e.RunningPgid) {
 			rt.sched.hold(e.SetID, e.RunningPgid)
-			rt.logf("command set run %s: its command still runs as process group %d; the set does not start until that group is gone",
+			rt.warnf("command set run %s: its command still runs as process group %d; the set does not start until that group is gone",
 				e.RunUID, e.RunningPgid)
 		}
 		rep := CommandRunReport{
@@ -674,12 +674,12 @@ func (rt *AgentRuntime) recoverInterruptedRuns() ([]*interruptedRun, error) {
 		}
 		r := &interruptedRun{uid: e.RunUID, setID: e.SetID, at: now, rep: rep}
 		if err := rt.storeInterrupted(r); err != nil {
-			rt.logf("command set run %s: recording that it was interrupted failed, it is written again: %v", r.uid, err)
+			rt.warnf("command set run %s: recording that it was interrupted failed, it is written again: %v", r.uid, err)
 			rt.sched.awaitRecord(r.setID)
 			pending = append(pending, r)
 			continue
 		}
-		rt.logf("command set run %s was interrupted (the agent ended while it ran)", e.RunUID)
+		rt.warnf("command set run %s was interrupted (the agent ended while it ran)", e.RunUID)
 	}
 	return pending, nil
 }
@@ -701,11 +701,11 @@ func (rt *AgentRuntime) recoverInterruptedRunsAgain() []*interruptedRun {
 		}
 		pending, err := rt.recoverInterruptedRuns()
 		if err == nil {
-			rt.logf("reading unfinished command set runs succeeded after failing; command sets may start")
+			rt.infof("reading unfinished command set runs succeeded after failing; command sets may start")
 			return pending
 		}
 		wait = min(2*wait, most)
-		rt.logf("reading unfinished command set runs failed, tried again in %s: %v", wait, err)
+		rt.warnf("reading unfinished command set runs failed, tried again in %s: %v", wait, err)
 	}
 }
 
@@ -730,12 +730,12 @@ func (rt *AgentRuntime) recordInterrupted(pending []*interruptedRun) {
 		})
 		switch {
 		case err == nil:
-			rt.logf("command set run %s was interrupted (the agent ended while it ran)", r.uid)
+			rt.warnf("command set run %s was interrupted (the agent ended while it ran)", r.uid)
 		case isClosed(rt.stop):
-			rt.logf("command set run %s: recording that it was interrupted failed (the next start reports it again): %v", r.uid, err)
+			rt.warnf("command set run %s: recording that it was interrupted failed (the next start reports it again): %v", r.uid, err)
 			continue
 		default:
-			rt.logf("command set run %s: recording that it was interrupted failed: %v", r.uid, err)
+			rt.warnf("command set run %s: recording that it was interrupted failed: %v", r.uid, err)
 		}
 		rt.sched.recordDone(r.setID)
 	}
@@ -745,7 +745,7 @@ func (rt *AgentRuntime) recordInterrupted(pending []*interruptedRun) {
 // sent with the next report.
 func (rt *AgentRuntime) queueCommandReport(req *ReportRequest) {
 	if err := rt.out.queue(rt.stamped(req)); err != nil {
-		rt.logf("queuing the answers to run requests failed (they are made again when the requests are delivered again): %v", err)
+		rt.warnf("queuing the answers to run requests failed (they are made again when the requests are delivered again): %v", err)
 	}
 }
 

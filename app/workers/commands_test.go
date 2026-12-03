@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"net/http/httptest"
 	"os/exec"
 	"os/user"
@@ -832,7 +831,7 @@ func TestCommandSetEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	rt := modules.NewAgentRuntime(db, &inProcessTransport{c: e.c, agentID: b.ID}, log.New(io.Discard, "", 0))
+	rt := modules.NewAgentRuntime(db, &inProcessTransport{c: e.c, agentID: b.ID}, bareLogger(io.Discard))
 	// Stop the agent once the run is recorded finished.
 	stop, quit := make(chan struct{}), make(chan struct{})
 	defer close(quit)

@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"runtime/debug"
 	"strconv"
@@ -140,7 +140,7 @@ type requestGate struct {
 	next   http.Handler
 	admit  func(*http.Request) bool
 	budget *bodyBudget
-	logger *log.Logger
+	logger *slog.Logger
 }
 
 func (g *requestGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -226,7 +226,7 @@ func (g *requestGate) admitted(r *http.Request) (ok bool) {
 	}
 	defer func() {
 		if p := recover(); p != nil {
-			g.logger.Printf("%s %s: body check panic: %v\n%s", r.Method, r.URL.Path, p, debug.Stack())
+			modules.LogErrorf(g.logger, "%s %s: body check panic: %v\n%s", r.Method, r.URL.Path, p, debug.Stack())
 			ok = true
 		}
 	}()
@@ -240,7 +240,7 @@ func (g *requestGate) callHandler(req *http.Request) (rec *responseRecorder) {
 	rec = newResponseRecorder()
 	defer func() {
 		if p := recover(); p != nil {
-			g.logger.Printf("%s %s: panic: %v\n%s", req.Method, req.URL.Path, p, debug.Stack())
+			modules.LogErrorf(g.logger, "%s %s: panic: %v\n%s", req.Method, req.URL.Path, p, debug.Stack())
 			rec = newResponseRecorder()
 			rec.header.Set("Content-Type", "application/json")
 			rec.status = http.StatusInternalServerError

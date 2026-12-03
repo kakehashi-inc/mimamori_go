@@ -49,17 +49,17 @@ func (c *core) loadWebAssets() *webAssets {
 	}
 	data, err := fs.ReadFile(c.spaFS, viteManifestPath)
 	if err != nil {
-		c.logger.Printf("web: frontend build manifest not found (%v); no file is restricted to administrators and no administrator module is offered", err)
+		c.warnf("web: frontend build manifest not found (%v); no file is restricted to administrators and no administrator module is offered", err)
 		return wa
 	}
 	var m map[string]viteChunk
 	if err := json.Unmarshal(data, &m); err != nil {
-		c.logger.Printf("web: frontend build manifest unreadable (%v); no file is restricted to administrators and no administrator module is offered", err)
+		c.warnf("web: frontend build manifest unreadable (%v); no file is restricted to administrators and no administrator module is offered", err)
 		return wa
 	}
 	admin, ok := m[viteAdminEntry]
 	if !ok || admin.File == "" {
-		c.logger.Printf("web: frontend build manifest has no administrator entry; no file is restricted to administrators and no administrator module is offered")
+		c.warnf("web: frontend build manifest has no administrator entry; no file is restricted to administrators and no administrator module is offered")
 		return wa
 	}
 	public := reachableFiles(m, viteMainEntry)

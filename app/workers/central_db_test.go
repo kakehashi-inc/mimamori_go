@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -235,7 +234,7 @@ func (w *syncWriter) String() string {
 func TestHandlersOfDifferentKindsAtOnce(t *testing.T) {
 	e := newTestEnv(t)
 	logs := &syncWriter{}
-	e.c.logger = log.New(logs, "", 0)
+	e.c.logger = bareLogger(logs)
 	const agents = 4
 	toks := make([]string, agents)
 	ids := make([]int64, agents)

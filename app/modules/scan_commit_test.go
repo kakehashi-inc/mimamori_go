@@ -2,7 +2,6 @@ package modules
 
 import (
 	"bytes"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,7 +19,7 @@ func TestWritableScanRolledBackReportsNothing(t *testing.T) {
 	rt, done := openAgentDB(t)
 	defer done()
 	var logged bytes.Buffer
-	rt.Logger = log.New(&logged, "", 0)
+	rt.Logger = bareLogger(&logged)
 	base := t.TempDir()
 	var files []string
 	for _, p := range []string{"allowed/f", "d1/f", "d2/f"} {
@@ -68,7 +67,7 @@ func TestExecScanRolledBackKeepsRootSince(t *testing.T) {
 	rt, done := openAgentDB(t)
 	defer done()
 	var logged bytes.Buffer
-	rt.Logger = log.New(&logged, "", 0)
+	rt.Logger = bareLogger(&logged)
 	base := t.TempDir()
 	c := &RuleContent{
 		Writable:  WritableSpec{Base: base, AllowedPaths: []string{"storage"}},
@@ -132,7 +131,7 @@ func TestDetectionsKeptWhenThePeriodicReportFails(t *testing.T) {
 	rt, done := openAgentDB(t)
 	defer done()
 	var logged bytes.Buffer
-	rt.Logger = log.New(&logged, "", 0)
+	rt.Logger = bareLogger(&logged)
 	// After the stop no tool runs: no rule application, no host information;
 	// the audit log is read by a fake ausearch below in its own step.
 	rt.stop = closedChan()

@@ -40,9 +40,15 @@ func TestMain(m *testing.M) {
 // what it wrote on standard output and standard error and its exit code.
 func runMain(t *testing.T, args ...string) (string, string, int) {
 	t.Helper()
+	return runMainInput(t, "", args...)
+}
+
+// runMainInput is runMain with input on standard input.
+func runMainInput(t *testing.T, input string, args ...string) (string, string, int) {
+	t.Helper()
 	cmd := exec.Command(os.Args[0], args...)
 	cmd.Env = append(os.Environ(), runMainEnv+"=1")
-	cmd.Stdin = strings.NewReader("")
+	cmd.Stdin = strings.NewReader(input)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	err := cmd.Run()

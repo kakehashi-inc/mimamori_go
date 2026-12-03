@@ -185,3 +185,22 @@ func TestTestHooksOnlyInTestsFindsUses(t *testing.T) {
 		}
 	}
 }
+
+// A generated password has 26 characters of the base32 alphabet, meets the
+// password policy and is a new one each time.
+func TestGeneratePassword(t *testing.T) {
+	seen := map[string]bool{}
+	for range 100 {
+		p := GeneratePassword()
+		if len(p) != 26 || strings.Trim(p, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") != "" {
+			t.Fatalf("password %q is not 26 characters of A-Z and 2-7", p)
+		}
+		if err := ValidatePassword(p); err != nil {
+			t.Fatalf("password %q: %v", p, err)
+		}
+		if seen[p] {
+			t.Fatalf("password %q made twice", p)
+		}
+		seen[p] = true
+	}
+}

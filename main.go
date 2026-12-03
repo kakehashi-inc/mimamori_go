@@ -1,8 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"reflect"
 	"strconv"
@@ -269,6 +271,34 @@ func parseArgs(parser *kong.Kong, args []string) (*kong.Context, error) {
 	return ctx, nil
 }
 
+// jsonOutput reports whether the command that runs was given --json (the
+// flag of the commands whose output can be JSON).
+func jsonOutput(ctx *kong.Context) bool {
+	n := ctx.Selected()
+	if n == nil {
+		return false
+	}
+	for _, f := range n.Flags {
+		if f.Name == "json" && f.Target.Kind() == reflect.Bool {
+			return f.Target.Bool()
+		}
+	}
+	return false
+}
+
+// printError writes the message of the error a command ended with to w: the
+// line "Error: <message>", or with asJSON the JSON object {"error":
+// "<message>"} on one line.
+func printError(w io.Writer, message string, asJSON bool) {
+	if !asJSON {
+		fmt.Fprintf(w, "Error: %s\n", message)
+		return
+	}
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(map[string]string{"error": message})
+}
+
 func main() {
 	// Files created by this program (databases, configuration, keys) must not
 	// be readable by other users.
@@ -295,16 +325,17 @@ func main() {
 
 	err = ctx.Run(&cli.Ctl)
 	if err != nil {
+		asJSON := jsonOutput(ctx)
 		var exitErr *modules.ExitError
 		if errors.As(err, &exitErr) {
 			// An empty message only sets the exit code (for example "status"
 			// of a service that is not running, which is not an error).
 			if exitErr.Message != "" {
-				fmt.Fprintf(os.Stderr, "Error: %s\n", exitErr.Message)
+				printError(os.Stderr, exitErr.Message, asJSON)
 			}
 			os.Exit(exitErr.Code)
 		}
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		printError(os.Stderr, err.Error(), asJSON)
 		os.Exit(modules.ExitGeneral)
 	}
 }

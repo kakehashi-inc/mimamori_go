@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -384,7 +383,7 @@ func AgentSetCentral(dataDir, host string, port int) error {
 // AgentStart runs the agent with its saved worker count (the calling flow
 // is its first worker) until SIGINT or SIGTERM closes its stop channel.
 func AgentStart(dataDir string) error {
-	logger := log.New(os.Stderr, "", log.LstdFlags)
+	logger := NewLogger(os.Stdout, os.Stderr, LogOptions{})
 	if err := CheckAuditd(); err != nil {
 		return NewExitError(ExitConfig, err.Error())
 	}
@@ -428,9 +427,9 @@ func AgentStart(dataDir string) error {
 	})
 	stopCtx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
-	logger.Printf("%s agent %s started (central %s, token %s, agent workers %d)", AppName, AppVersion, cfg.CentralAddress(), cfg.TokenName, workers)
+	LogInfof(logger, "%s agent %s started (central %s, token %s, agent workers %d)", AppName, AppVersion, cfg.CentralAddress(), cfg.TokenName, workers)
 	rt.Run(stopCtx.Done())
-	logger.Printf("agent stopped")
+	LogInfof(logger, "agent stopped")
 	return nil
 }
 

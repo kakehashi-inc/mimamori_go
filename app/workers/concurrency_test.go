@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -159,7 +158,7 @@ func detectionRows(t *testing.T, cr *core, id int64) int {
 func TestHandlersOfAllKindsAtOnce(t *testing.T) {
 	s := startServe(t, serveOpts{idle: 10 * time.Second})
 	cr := s.e.c
-	cr.logger = log.New(s.logs, "", 0)
+	cr.logger = bareLogger(s.logs)
 	c := newConcClient(t, s)
 	const nAgents = 6
 	agents := issueAgents(t, c, "all", nAgents)

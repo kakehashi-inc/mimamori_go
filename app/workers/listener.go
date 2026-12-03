@@ -2,7 +2,7 @@ package workers
 
 import (
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 	"os"
 	"sync"
@@ -112,15 +112,15 @@ func openConnPlaces(limit uint64) int {
 // newProcessConnLimit reads the soft limit on open files once and returns
 // the bound for the process. It logs one line when the limit lowers the
 // bound.
-func newProcessConnLimit(logger *log.Logger) *connLimit {
+func newProcessConnLimit(logger *slog.Logger) *connLimit {
 	var rl syscall.Rlimit
 	if err := syscall.Getrlimit(syscall.RLIMIT_NOFILE, &rl); err != nil {
-		logger.Printf("open file limit: %v; the central allows %d connections at the same time", err, modules.MaxOpenConns)
+		modules.LogWarnf(logger, "open file limit: %v; the central allows %d connections at the same time", err, modules.MaxOpenConns)
 		return newConnLimit(modules.MaxOpenConns)
 	}
 	places := openConnPlaces(rl.Cur)
 	if places < modules.MaxOpenConns {
-		logger.Printf("open file limit %d allows %d connections at the same time, the central is built for %d: raise the limit (LimitNOFILE of the service, or ulimit -n)",
+		modules.LogWarnf(logger, "open file limit %d allows %d connections at the same time, the central is built for %d: raise the limit (LimitNOFILE of the service, or ulimit -n)",
 			rl.Cur, places, modules.MaxOpenConns)
 	}
 	return newConnLimit(places)

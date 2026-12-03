@@ -19,7 +19,7 @@ On the central host:
 ./mimamori central start
 ```
 
-Open `https://<central>:9580` in a browser, log in, create a monitoring rule and issue a token.
+Open `https://<central>:9580` in a browser, log in with the password printed by `central init-admin`, create a monitoring rule and issue a token.
 
 On each monitored host:
 
@@ -39,7 +39,7 @@ Commands for the central. Run them on the central host.
 | `central start` | Start the central |
 | `central stop [--timeout DURATION]` | Stop the running central and wait until it has stopped. `--timeout` defaults to 120s |
 | `central status` | Show whether the central is running, the data directory and the listen addresses |
-| `central init-admin --email ADDRESS --display-name NAME [--language auto\|en\|ja]` | Create the first administrator. The password is read from the terminal or standard input. `--language` defaults to `auto` |
+| `central init-admin --email ADDRESS --display-name NAME [--language auto\|en\|ja]` | Create the first administrator with a generated password (26 characters of `A`-`Z` and `2`-`7`), which is printed on the line `Password: ...`. `--language` defaults to `auto` |
 | `central reset-password --email ADDRESS` | Reset the password of an administrator. The password is read from the terminal or standard input |
 | `central config list` | List every configuration item |
 | `central config get NAME` | Print the value of one item |
@@ -61,23 +61,23 @@ Commands for the agent. Run them on each monitored host.
 
 ## ctl
 
-Management commands. Run them on the central host while the central is running, as a user who can read the data directory. `--json` prints JSON.
+Management commands. Run them on the central host while the central is running, as a user who can read the data directory. The commands with `[--json]` print, with `--json`, the answer of the central as JSON; an error then is the line `{"error":"MESSAGE"}` on standard error. The other commands do not accept `--json`. An error of a command without `--json` is the line `Error: MESSAGE` on standard error.
 
 ### agents
 
 | Command | Description |
 | --- | --- |
-| `ctl agents list` | List agents |
-| `ctl agents show ID` | Show an agent with its host information |
+| `ctl agents list [--json]` | List agents |
+| `ctl agents show ID [--json]` | Show an agent with its host information |
 
 ### tokens
 
 | Command | Description |
 | --- | --- |
-| `ctl tokens issue NAME [--valid-days N] [--rule ID] [--rule-version V]` | Issue a token and show the `agent init` command to run on the monitored host. `--valid-days` defaults to the `token_valid_days` setting; `--rule-version` defaults to the latest version |
-| `ctl tokens list` | List tokens |
-| `ctl tokens show ID` | Show a token |
-| `ctl tokens reissue ID [--valid-days N]` | Reissue a token with the same name. The previous value stops working |
+| `ctl tokens issue NAME [--valid-days N] [--rule ID] [--rule-version V] [--json]` | Issue a token and show the `agent init` command to run on the monitored host. `--valid-days` defaults to the `token_valid_days` setting; `--rule-version` defaults to the latest version |
+| `ctl tokens list [--json]` | List tokens |
+| `ctl tokens show ID [--json]` | Show a token |
+| `ctl tokens reissue ID [--valid-days N] [--json]` | Reissue a token with the same name. The previous value stops working |
 | `ctl tokens unbind ID` | Remove the binding to an agent |
 | `ctl tokens revoke ID` | Revoke a token |
 
@@ -85,14 +85,14 @@ Management commands. Run them on the central host while the central is running, 
 
 | Command | Description |
 | --- | --- |
-| `ctl rules list` | List rules |
-| `ctl rules show ID [--version V]` | Show a rule. `--version` defaults to the latest version |
+| `ctl rules list [--json]` | List rules |
+| `ctl rules show ID [--version V] [--json]` | Show a rule. `--version` defaults to the latest version |
 | `ctl rules create NAME [--template T]... [--choice FIELD=TEMPLATE]... [--file F] [--description D]` | Create a rule from templates, from a JSON file (`-` for standard input) or empty |
 | `ctl rules export ID [--version V]` | Print the content of a version as JSON |
 | `ctl rules save ID --file F [--comment C] [--description D]` | Save the content of a file as a new version |
 | `ctl rules edit ID [--comment C] [--editor CMD]` | Edit the latest version with an editor (default `vi`) and save it as a new version |
-| `ctl rules history ID` | List the versions |
-| `ctl rules diff ID FROM TO` | Show the difference between two versions |
+| `ctl rules history ID [--json]` | List the versions |
+| `ctl rules diff ID FROM TO [--json]` | Show the difference between two versions |
 | `ctl rules apply ID --agent ID... [--version V]` | Apply a version to agents. `--version` defaults to the latest version |
 | `ctl rules unassign --agent ID...` | Take the rule away from agents |
 | `ctl rules to-template ID NAME [--version V] [--description D]` | Create a template from a version |
@@ -102,8 +102,8 @@ Management commands. Run them on the central host while the central is running, 
 
 | Command | Description |
 | --- | --- |
-| `ctl templates list` | List templates |
-| `ctl templates show NAME` | Show a template |
+| `ctl templates list [--json]` | List templates |
+| `ctl templates show NAME [--json]` | Show a template |
 | `ctl templates create NAME [--from-builtin T \| --from-rule ID [--version V] \| --file F] [--description D]` | Create a template from a built-in template, a version of a rule or a file |
 | `ctl templates update NAME --file F [--description D]` | Change a template created by an administrator |
 | `ctl templates delete NAME` | Delete a template created by an administrator |
@@ -112,15 +112,15 @@ Management commands. Run them on the central host while the central is running, 
 
 | Command | Description |
 | --- | --- |
-| `ctl detections list [--agent ID] [--category alert\|normal] [--type exec\|denied\|read\|network\|writable\|exec_file] [--from T] [--to T] [--acknowledged true\|false] [--suppressed true\|false] [--limit N] [--offset N]` | List detections. `T` is `YYYY-MM-DD HH:MM:SS`, `YYYY-MM-DD` and similar in local time, or RFC3339. `--limit` defaults to 100 (at most 500) |
-| `ctl detections show AGENT_ID ID` | Show a detection |
+| `ctl detections list [--agent ID] [--category alert\|normal] [--type exec\|denied\|read\|network\|writable\|exec_file] [--from T] [--to T] [--acknowledged true\|false] [--suppressed true\|false] [--limit N] [--offset N] [--json]` | List detections. `T` is `YYYY-MM-DD HH:MM:SS`, `YYYY-MM-DD` and similar in local time, or RFC3339. `--limit` defaults to 100 (at most 500) |
+| `ctl detections show AGENT_ID ID [--json]` | Show a detection |
 | `ctl detections ack AGENT_ID:ID...` | Mark detections as acknowledged |
 
 ### suppressions
 
 | Command | Description |
 | --- | --- |
-| `ctl suppressions list` | List suppression conditions |
+| `ctl suppressions list [--json]` | List suppression conditions |
 | `ctl suppressions create [--agent ID] [--type T] [--user U] [--exe E] [--target T] [--comment C]` | Create a suppression condition. Without `--agent` it applies to all agents. `--exe` and `--target` accept `*` |
 | `ctl suppressions delete ID` | Delete a suppression condition |
 
@@ -130,8 +130,8 @@ Management commands. Run them on the central host while the central is running, 
 
 | Command | Description |
 | --- | --- |
-| `ctl command-sets list AGENT_ID` | List the command sets of an agent |
-| `ctl command-sets show AGENT_ID SET_ID` | Show a command set |
+| `ctl command-sets list AGENT_ID [--json]` | List the command sets of an agent |
+| `ctl command-sets show AGENT_ID SET_ID [--json]` | Show a command set |
 | `ctl command-sets export AGENT_ID SET_ID` | Print the definition of a command set as JSON |
 | `ctl command-sets create AGENT_ID --file F` | Create a command set from a definition file (`-` for standard input) |
 | `ctl command-sets update AGENT_ID SET_ID --file F` | Replace the definition of a command set with a definition file |
@@ -139,8 +139,8 @@ Management commands. Run them on the central host while the central is running, 
 | `ctl command-sets import AGENT_ID --from SOURCE_AGENT_ID SET_ID[=NEW_NAME]...` | Copy command sets from another agent. `=NEW_NAME` renames the copy |
 | `ctl command-sets run AGENT_ID SET_ID` | Request a run of a command set |
 | `ctl command-sets discard AGENT_ID REQUEST_ID` | Discard a run request not yet handed to the agent |
-| `ctl command-sets runs AGENT_ID SET_ID [--limit N] [--before RUN_ID]` | List the runs, newest first. `--limit` defaults to 50 |
-| `ctl command-sets show-run AGENT_ID RUN_ID` | Show the result of a run |
+| `ctl command-sets runs AGENT_ID SET_ID [--limit N] [--before RUN_ID] [--json]` | List the runs, newest first. `--limit` defaults to 50 |
+| `ctl command-sets show-run AGENT_ID RUN_ID [--json]` | Show the result of a run |
 
 The definition file is one JSON object (see [API仕様.md](API仕様.md), chapter 4.1, for its fields). Example:
 
@@ -162,7 +162,7 @@ The definition file is one JSON object (see [API仕様.md](API仕様.md), chapte
 | Command | Description |
 | --- | --- |
 | `ctl accounts list` | List accounts |
-| `ctl accounts create EMAIL --display-name NAME --role admin\|viewer [--language auto\|en\|ja]` | Create an account. The password is read from standard input. `--language` defaults to `auto` |
+| `ctl accounts create EMAIL --display-name NAME --role admin\|viewer [--language auto\|en\|ja]` | Create an account with a generated password (26 characters of `A`-`Z` and `2`-`7`), which is shown with the account as `password`. `--language` defaults to `auto` |
 | `ctl accounts email ID ADDRESS` | Change the e-mail address |
 | `ctl accounts display-name ID NAME` | Change the display name |
 | `ctl accounts role ID admin\|viewer` | Change the role |
@@ -176,8 +176,8 @@ The definition file is one JSON object (see [API仕様.md](API仕様.md), chapte
 
 | Command | Description |
 | --- | --- |
-| `ctl certs status` | Show the status of the private CA and the server certificate |
-| `ctl history [--category C] [--limit N] [--offset N]` | Show the history. `C` is one of `account`, `rule`, `token`, `certificate`, `rejected`, `template`, `suppression`, `detection`, `config`, `command`. `--limit` defaults to 50 |
+| `ctl certs status [--json]` | Show the status of the private CA and the server certificate |
+| `ctl history [--category C] [--limit N] [--offset N] [--json]` | Show the history. `C` is one of `account`, `rule`, `token`, `certificate`, `rejected`, `template`, `suppression`, `detection`, `config`, `command`. `--limit` defaults to 50 |
 
 ## version
 

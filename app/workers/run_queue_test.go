@@ -3,7 +3,6 @@ package workers
 import (
 	"fmt"
 	"io"
-	"log"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -791,7 +790,7 @@ func reopenCentral(t *testing.T, e *testEnv) *testEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := newCore(db, modules.DefaultCentralConfig(), dir, log.New(io.Discard, "", 0))
+	c := newCore(db, modules.DefaultCentralConfig(), dir, bareLogger(io.Discard))
 	t.Cleanup(func() { c.closeTargets(); db.Close() })
 	if err := c.ensureServerKey(); err != nil {
 		t.Fatal(err)
@@ -1075,7 +1074,7 @@ func TestRunRequestsManyAgentsAtOnce(t *testing.T) {
 func logBuffer(e *testEnv) (read func() string) {
 	var buf strings.Builder
 	var mu sync.Mutex
-	e.c.logger = log.New(lockedWriter{&buf, &mu}, "", 0)
+	e.c.logger = bareLogger(lockedWriter{&buf, &mu})
 	return func() string {
 		mu.Lock()
 		defer mu.Unlock()
@@ -1292,7 +1291,7 @@ func TestAgentStopGivesWaitingRequestBack(t *testing.T) {
 
 	db := agentLocalDB(t)
 	tr1 := &handlerTransport{e: e, tok: tok}
-	rt1 := modules.NewAgentRuntime(db, tr1, log.New(io.Discard, "", 0))
+	rt1 := modules.NewAgentRuntime(db, tr1, bareLogger(io.Discard))
 	rt1.SetWorkers(2)
 	stop := runAgent(t, rt1)
 	waitFor(t, "the first request to run", func() bool { return reqState(t, e, a.ID, first) == models.RequestRunning })
@@ -1318,7 +1317,7 @@ func TestAgentStopGivesWaitingRequestBack(t *testing.T) {
 	if err := os.Remove(hold); err != nil {
 		t.Fatal(err)
 	}
-	rt2 := modules.NewAgentRuntime(db, &handlerTransport{e: e, tok: tok}, log.New(io.Discard, "", 0))
+	rt2 := modules.NewAgentRuntime(db, &handlerTransport{e: e, tok: tok}, bareLogger(io.Discard))
 	stop = runAgent(t, rt2)
 	waitFor(t, "the second request to end", func() bool { return reqState(t, e, a.ID, second) == models.RequestDone })
 	stop()
@@ -1388,7 +1387,7 @@ func TestAgentReturnsRequestRunsOnce(t *testing.T) {
 
 	db := agentLocalDB(t)
 	tr1 := &handlerTransport{e: e, tok: tok, reportsDown: true}
-	stop := runAgent(t, modules.NewAgentRuntime(db, tr1, log.New(io.Discard, "", 0)))
+	stop := runAgent(t, modules.NewAgentRuntime(db, tr1, bareLogger(io.Discard)))
 	waitFor(t, "the run to end in the agent", func() bool {
 		var n int
 		_ = db.Read().QueryRow(`SELECT count(*) FROM command_executions WHERE request_id = ? AND finished_at > 0`, req).Scan(&n)
@@ -1401,7 +1400,7 @@ func TestAgentReturnsRequestRunsOnce(t *testing.T) {
 	e.c.runRequestsStep(now)
 	wantStates(t, e, "after the periodic step", a.ID, req, models.RequestQueued)
 
-	stop = runAgent(t, modules.NewAgentRuntime(db, &handlerTransport{e: e, tok: tok}, log.New(io.Discard, "", 0)))
+	stop = runAgent(t, modules.NewAgentRuntime(db, &handlerTransport{e: e, tok: tok}, bareLogger(io.Discard)))
 	waitFor(t, "the request to end", func() bool { return reqState(t, e, a.ID, req) == models.RequestDone })
 	// A few more rounds: the request is not handed over or run again.
 	time.Sleep(2500 * time.Millisecond)

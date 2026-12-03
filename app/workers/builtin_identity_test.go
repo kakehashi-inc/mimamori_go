@@ -2,7 +2,6 @@ package workers
 
 import (
 	"io"
-	"log"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -60,7 +59,7 @@ func TestBuiltinAgentSendsIdentityAndRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr := &recordingTransport{inner: &inProcessTransport{c: e.c, agentID: b.ID}}
-	rt := modules.NewAgentRuntime(db, tr, log.New(io.Discard, "", 0))
+	rt := modules.NewAgentRuntime(db, tr, bareLogger(io.Discard))
 	rt.Round()
 	rt.Round()
 	if len(tr.syncs) != 2 || !slices.Equal(tr.syncs[0].RunningRequests, []int64{77}) {

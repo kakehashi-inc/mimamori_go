@@ -8,7 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/dlclark/regexp2"
+	"github.com/dlclark/regexp2/v2"
 )
 
 func TestExtractCommandValues(t *testing.T) {
@@ -57,6 +57,22 @@ func TestExtractCommandValues(t *testing.T) {
 				t.Fatalf("got %+v, want %+v (truncated %v)", got, tc.want, tc.truncated)
 			}
 		})
+	}
+}
+
+// A repeated group over a long output is bounded by the time limit only: the
+// number of repetitions alone does not make the pattern fail.
+func TestExtractLongRepetition(t *testing.T) {
+	const lineCount = 60000
+	out := []byte(strings.Repeat("line of text\n", lineCount))
+	for _, p := range []string{`(?P<x>(?:.+\n)*)`, `(?:(?P<w>\w+)\s)+`} {
+		got := extractCommandValues([]string{p}, out, MaxCommandLineLimit, time.Minute)
+		if len(got.PatternProblems) != 0 {
+			t.Errorf("%s: problems: %+v", p, got.PatternProblems)
+		}
+		if len(got.Values) == 0 {
+			t.Errorf("%s: no value", p)
+		}
 	}
 }
 
@@ -280,8 +296,8 @@ func TestCommandPatternRefused(t *testing.T) {
 		// Python reads a backslash and the line break as one character, so
 		// that its comment goes on over the next line.
 		{"x comment that ends with a backslash", "(?x)(?P<a>a) #c\\\n(b)\\2"},
-		// The library does not implement quoting with \Q...\E and would read
-		// the letters Q and E.
+		// Quoting with \Q...\E is refused: the scan does not follow quoted
+		// text, so it would count the parentheses inside it as groups.
 		{"quoting", `(?P<a>\Qa.b\E)`},
 		{"\\Q alone", `(?P<a>x\Q)`},
 		{"\\E alone", `(?P<a>x\E)`},
@@ -366,7 +382,7 @@ func TestCommandPatternKeepsValuesWithoutNumbers(t *testing.T) {
 		m, err := re.FindStringMatch(text)
 		for err == nil && m != nil {
 			for _, g := range m.Groups() {
-				if _, numErr := strconv.Atoi(g.Name); numErr == nil || len(g.Captures) == 0 || g.Length == 0 {
+				if _, numErr := strconv.Atoi(g.Name); numErr == nil || len(g.Captures) == 0 || g.RuneLength == 0 {
 					continue
 				}
 				out = append(out, ExtractedValue{Name: g.Name, Value: g.String()})

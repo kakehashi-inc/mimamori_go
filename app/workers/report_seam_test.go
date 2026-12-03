@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"os/exec"
 	"os/user"
 	"path/filepath"
@@ -139,7 +138,7 @@ func TestAgentReportSentAgainEndToEnd(t *testing.T) {
 	e := newTestEnv(t)
 	var logs strings.Builder
 	var logMu sync.Mutex
-	e.c.logger = log.New(lockedWriter{&logs, &logMu}, "", 0)
+	e.c.logger = bareLogger(lockedWriter{&logs, &logMu})
 	tok, a, tdb := commandAgent(t, e, "host-seam")
 	setID := seamSet(t, e, a, "echo version=7.1")
 	reqID, _ := requestRun(t, e, a, setID)
@@ -163,7 +162,7 @@ func TestAgentReportSentAgainEndToEnd(t *testing.T) {
 		}
 		return false
 	}}
-	rt := modules.NewAgentRuntime(db, tr, log.New(io.Discard, "", 0))
+	rt := modules.NewAgentRuntime(db, tr, bareLogger(io.Discard))
 	stop, quit := make(chan struct{}), make(chan struct{})
 	defer close(quit)
 	go func() {
@@ -250,7 +249,7 @@ func TestAgentBatchDeleteFailsEndToEnd(t *testing.T) {
 	e := newTestEnv(t)
 	var logs strings.Builder
 	var logMu sync.Mutex
-	e.c.logger = log.New(lockedWriter{&logs, &logMu}, "", 0)
+	e.c.logger = bareLogger(lockedWriter{&logs, &logMu})
 	tok, a, _ := commandAgent(t, e, "host-del")
 	db := agentLocalDB(t)
 	exec := func(stmt string) {
@@ -266,7 +265,7 @@ func TestAgentBatchDeleteFailsEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr := &handlerTransport{e: e, tok: tok}
-	rt := modules.NewAgentRuntime(db, tr, log.New(io.Discard, "", 0))
+	rt := modules.NewAgentRuntime(db, tr, bareLogger(io.Discard))
 	exec(`CREATE TRIGGER keep_outbox BEFORE DELETE ON outbox BEGIN SELECT RAISE(ABORT, 'injected delete failure'); END`)
 	rt.Round()
 	exec(`DROP TRIGGER keep_outbox`)
@@ -302,7 +301,7 @@ func TestAgentLostRunEndedBySync(t *testing.T) {
 	reqID, _ := requestRun(t, e, a, setID)
 
 	tr1 := &handlerTransport{e: e, tok: tok}
-	rt1 := modules.NewAgentRuntime(agentLocalDB(t), tr1, log.New(io.Discard, "", 0))
+	rt1 := modules.NewAgentRuntime(agentLocalDB(t), tr1, bareLogger(io.Discard))
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
@@ -336,7 +335,7 @@ func TestAgentLostRunEndedBySync(t *testing.T) {
 	tr1.down = true
 	tr1.mu.Unlock()
 	tr2 := &handlerTransport{e: e, tok: tok}
-	rt2 := modules.NewAgentRuntime(agentLocalDB(t), tr2, log.New(io.Discard, "", 0))
+	rt2 := modules.NewAgentRuntime(agentLocalDB(t), tr2, bareLogger(io.Discard))
 	rt2.Round()
 	syncs := tr2.sentSyncs()
 	if len(syncs) == 0 || !strings.Contains(syncs[0], `"running_requests":[]`) {

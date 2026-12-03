@@ -7,8 +7,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/dlclark/regexp2"
-	"github.com/dlclark/regexp2/syntax"
+	"github.com/dlclark/regexp2/v2"
+	"github.com/dlclark/regexp2/v2/syntax"
 )
 
 // Group numbers of value patterns. The library numbers capturing groups the
@@ -82,7 +82,10 @@ func compileCommandPattern(p string) (*commandPattern, error) {
 	if err != nil {
 		return nil, err
 	}
-	re, err := regexp2.Compile(rewritten, regexp2.RE2|regexp2.Multiline)
+	// The library's limit on the backtracking stack is turned off: the search
+	// of a pattern is bounded by its time limit, and a repeated group over a
+	// long text needs a stack that grows with the number of repetitions.
+	re, err := regexp2.Compile(rewritten, regexp2.RE2|regexp2.Multiline, regexp2.OptionMaxBacktrackingStackSize(-1))
 	if err != nil {
 		var se *syntax.Error
 		if errors.As(err, &se) {
@@ -292,9 +295,9 @@ func (s *patternScanner) escape() {
 	}
 }
 
-// failQuote refuses "\Q" and "\E": the library does not implement quoting
-// with them and would read them as the letters Q and E, so the pattern would
-// silently match something else than written.
+// failQuote refuses "\Q" and "\E": the scan does not follow text quoted
+// with them, so it would take the parentheses inside it for groups and
+// number the groups of the pattern wrongly.
 func (s *patternScanner) failQuote(c rune) {
 	s.fail(M("pattern.quote", "char", string(c)))
 }

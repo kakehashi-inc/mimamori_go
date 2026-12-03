@@ -25,9 +25,9 @@ import (
 
 // CtlCmd groups the management commands. They run on the central host and
 // use the management API on the address of agent_listen (see CtlTarget).
+// The commands that show what the central answers have the flag --json
+// (their field JSON), which prints the answer as JSON.
 type CtlCmd struct {
-	JSON bool `help:"Print raw JSON (rules export and command-sets export always print JSON; rules edit prints its messages only)"`
-
 	Agents       CtlAgentsCmd       `cmd:"" help:"Agents"`
 	Tokens       CtlTokensCmd       `cmd:"" help:"Tokens"`
 	Rules        CtlRulesCmd        `cmd:"" help:"Monitoring rules"`
@@ -50,7 +50,9 @@ type ctlClient struct {
 	port int
 }
 
-func (c *CtlCmd) client() (*ctlClient, error) {
+// client connects to the central's management API; asJSON makes show print
+// the answers as JSON.
+func (c *CtlCmd) client(asJSON bool) (*ctlClient, error) {
 	// The management API is the central's own listener: its port comes from
 	// the central's configuration (agent_listen), the CA and the secret the
 	// central writes at every start from its data directory. Whoever can
@@ -94,7 +96,7 @@ func (c *CtlCmd) client() (*ctlClient, error) {
 		return nil, NewExitErrorf(ExitFileIO, "cannot read the CLI secret of the central: %v (the central writes it each time it starts)", err)
 	}
 	hc.Headers["Authorization"] = "Bearer " + strings.TrimSpace(string(secret))
-	return &ctlClient{http: hc, json: c.JSON, port: portNum}, nil
+	return &ctlClient{http: hc, json: asJSON, port: portNum}, nil
 }
 
 // ctlServerName is the name ctl verifies the server certificate under: a
@@ -401,13 +403,15 @@ func cell(col string, v any, full bool) string {
 	}
 }
 
-func runCtl(parent *CtlCmd, method, path string, in any, columns ...string) error {
-	return runCtlTable(parent, false, method, path, in, columns...)
+// runCtl sends a request to the management API and shows the answer
+// (show): as JSON when asJSON, otherwise with columns.
+func runCtl(parent *CtlCmd, asJSON bool, method, path string, in any, columns ...string) error {
+	return runCtlTable(parent, asJSON, false, method, path, in, columns...)
 }
 
 // runCtlTable is runCtl with the choice to print every cell in full.
-func runCtlTable(parent *CtlCmd, full bool, method, path string, in any, columns ...string) error {
-	cl, err := parent.client()
+func runCtlTable(parent *CtlCmd, asJSON, full bool, method, path string, in any, columns ...string) error {
+	cl, err := parent.client(asJSON)
 	if err != nil {
 		return err
 	}
@@ -450,17 +454,20 @@ type CtlAgentsCmd struct {
 	List CtlAgentsListCmd `cmd:"" help:"List agents"`
 	Show CtlAgentsShowCmd `cmd:"" help:"Show an agent with its host information"`
 }
-type CtlAgentsListCmd struct{}
+type CtlAgentsListCmd struct {
+	JSON bool `help:"Print the answer of the central as JSON"`
+}
 type CtlAgentsShowCmd struct {
-	ID int64 `arg:""`
+	ID   int64 `arg:""`
+	JSON bool  `help:"Print the answer of the central as JSON"`
 }
 
 func (c *CtlAgentsListCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "GET", "/agents", nil, "id", "display_name", "hostname", "token.status", "token.expires_at",
+	return runCtl(p, c.JSON, "GET", "/agents", nil, "id", "display_name", "hostname", "token.status", "token.expires_at",
 		"last_report_at", "rule.name", "rule.assigned_version", "rule.latest_version", "apply.status", "unacked_alerts", "ca_up_to_date")
 }
 func (c *CtlAgentsShowCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "GET", fmt.Sprintf("/agents/%d", c.ID), nil)
+	return runCtl(p, c.JSON, "GET", fmt.Sprintf("/agents/%d", c.ID), nil)
 }
 
 // --- tokens ---
@@ -478,14 +485,19 @@ type CtlTokensIssueCmd struct {
 	ValidDays   int    `name:"valid-days" placeholder:"N" help:"Validity in days (default: central setting)"`
 	Rule        int64  `placeholder:"ID" help:"Rule id to apply"`
 	RuleVersion int    `name:"rule-version" placeholder:"V" help:"Rule version (default: latest)"`
+	JSON        bool   `help:"Print the answer of the central as JSON"`
 }
-type CtlTokensListCmd struct{}
+type CtlTokensListCmd struct {
+	JSON bool `help:"Print the answer of the central as JSON"`
+}
 type CtlTokensShowCmd struct {
-	ID int64 `arg:""`
+	ID   int64 `arg:""`
+	JSON bool  `help:"Print the answer of the central as JSON"`
 }
 type CtlTokensReissueCmd struct {
 	ID        int64 `arg:""`
 	ValidDays int   `name:"valid-days" placeholder:"N" help:"Validity in days (default: central setting)"`
+	JSON      bool  `help:"Print the answer of the central as JSON"`
 }
 type CtlTokensIDCmd struct {
 	ID int64 `arg:""`
@@ -494,9 +506,12 @@ type CtlTokensRevokeCmd struct {
 	ID int64 `arg:""`
 }
 
-func printTokenValue(p *CtlCmd, cl *ctlClient, out any, reissued bool) {
+// printTokenValue prints the answer of an issued or reissued token: as JSON
+// when cl prints JSON, otherwise the token with its value and the agent init
+// command to run with it.
+func printTokenValue(cl *ctlClient, out any, reissued bool) {
 	m, _ := out.(map[string]any)
-	if p.JSON {
+	if cl.json {
 		fmt.Println(marshalIndent(out))
 		return
 	}
@@ -521,7 +536,7 @@ func agentInitCommand(port int, reissued bool) string {
 }
 
 func (c *CtlTokensIssueCmd) Run(p *CtlCmd) error {
-	cl, err := p.client()
+	cl, err := p.client(c.JSON)
 	if err != nil {
 		return err
 	}
@@ -539,18 +554,18 @@ func (c *CtlTokensIssueCmd) Run(p *CtlCmd) error {
 	if err != nil {
 		return err
 	}
-	printTokenValue(p, cl, out, false)
+	printTokenValue(cl, out, false)
 	return nil
 }
 func (c *CtlTokensListCmd) Run(p *CtlCmd) error {
 	// The token list is printed without shortening any value.
-	return runCtlTable(p, true, "GET", "/tokens", nil, "id", "name", "value", "status", "expires_at", "last_seen_at", "instance_id", "pending_renewal", "expiring_unconnected")
+	return runCtlTable(p, c.JSON, true, "GET", "/tokens", nil, "id", "name", "value", "status", "expires_at", "last_seen_at", "instance_id", "pending_renewal", "expiring_unconnected")
 }
 func (c *CtlTokensShowCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "GET", fmt.Sprintf("/tokens/%d", c.ID), nil)
+	return runCtl(p, c.JSON, "GET", fmt.Sprintf("/tokens/%d", c.ID), nil)
 }
 func (c *CtlTokensReissueCmd) Run(p *CtlCmd) error {
-	cl, err := p.client()
+	cl, err := p.client(c.JSON)
 	if err != nil {
 		return err
 	}
@@ -562,14 +577,14 @@ func (c *CtlTokensReissueCmd) Run(p *CtlCmd) error {
 	if err != nil {
 		return err
 	}
-	printTokenValue(p, cl, out, true)
+	printTokenValue(cl, out, true)
 	return nil
 }
 func (c *CtlTokensIDCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "POST", fmt.Sprintf("/tokens/%d/unbind", c.ID), nil)
+	return runCtl(p, false, "POST", fmt.Sprintf("/tokens/%d/unbind", c.ID), nil)
 }
 func (c *CtlTokensRevokeCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "POST", fmt.Sprintf("/tokens/%d/revoke", c.ID), nil)
+	return runCtl(p, false, "POST", fmt.Sprintf("/tokens/%d/revoke", c.ID), nil)
 }
 
 // --- rules ---
@@ -588,10 +603,13 @@ type CtlRulesCmd struct {
 	ToTemplate CtlRulesToTemplateCmd `cmd:"" name:"to-template" help:"Define an administrator template from a version"`
 	Delete     CtlRulesDeleteCmd     `cmd:"" help:"Delete a rule (not possible while applied)"`
 }
-type CtlRulesListCmd struct{}
+type CtlRulesListCmd struct {
+	JSON bool `help:"Print the answer of the central as JSON"`
+}
 type CtlRulesShowCmd struct {
 	ID      int64 `arg:""`
 	Version int   `placeholder:"V" help:"Version (default: latest)"`
+	JSON    bool  `help:"Print the answer of the central as JSON"`
 }
 type CtlRulesCreateCmd struct {
 	Name        string   `arg:""`
@@ -616,12 +634,14 @@ type CtlRulesEditCmd struct {
 	Editor  string `help:"Editor command" default:"vi"`
 }
 type CtlRulesHistoryCmd struct {
-	ID int64 `arg:""`
+	ID   int64 `arg:""`
+	JSON bool  `help:"Print the answer of the central as JSON"`
 }
 type CtlRulesDiffCmd struct {
 	ID   int64 `arg:""`
 	From int   `arg:""`
 	To   int   `arg:""`
+	JSON bool  `help:"Print the answer of the central as JSON"`
 }
 type CtlRulesApplyCmd struct {
 	ID      int64   `arg:""`
@@ -642,7 +662,7 @@ type CtlRulesDeleteCmd struct {
 }
 
 func (c *CtlRulesListCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "GET", "/rules", nil, "id", "name", "latest_version", "updated_at", "applied_agents", "description")
+	return runCtl(p, c.JSON, "GET", "/rules", nil, "id", "name", "latest_version", "updated_at", "applied_agents", "description")
 }
 
 func ruleVersionPath(id int64, v int) string {
@@ -653,7 +673,7 @@ func ruleVersionPath(id int64, v int) string {
 }
 
 func (c *CtlRulesShowCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "GET", ruleVersionPath(c.ID, c.Version), nil)
+	return runCtl(p, c.JSON, "GET", ruleVersionPath(c.ID, c.Version), nil)
 }
 
 func (c *CtlRulesCreateCmd) Run(p *CtlCmd) error {
@@ -676,11 +696,11 @@ func (c *CtlRulesCreateCmd) Run(p *CtlCmd) error {
 		}
 		in["content"] = raw
 	}
-	return runCtl(p, "POST", "/rules", in)
+	return runCtl(p, false, "POST", "/rules", in)
 }
 
 func (c *CtlRulesExportCmd) Run(p *CtlCmd) error {
-	cl, err := p.client()
+	cl, err := p.client(false)
 	if err != nil {
 		return err
 	}
@@ -702,11 +722,11 @@ func (c *CtlRulesSaveCmd) Run(p *CtlCmd) error {
 	if c.Description != nil {
 		in["description"] = *c.Description
 	}
-	return runCtl(p, "PUT", fmt.Sprintf("/rules/%d", c.ID), in)
+	return runCtl(p, false, "PUT", fmt.Sprintf("/rules/%d", c.ID), in)
 }
 
 func (c *CtlRulesEditCmd) Run(p *CtlCmd) error {
-	cl, err := p.client()
+	cl, err := p.client(false)
 	if err != nil {
 		return err
 	}
@@ -760,7 +780,7 @@ func (c *CtlRulesEditCmd) Run(p *CtlCmd) error {
 }
 
 func (c *CtlRulesHistoryCmd) Run(p *CtlCmd) error {
-	cl, err := p.client()
+	cl, err := p.client(c.JSON)
 	if err != nil {
 		return err
 	}
@@ -774,7 +794,7 @@ func (c *CtlRulesHistoryCmd) Run(p *CtlCmd) error {
 }
 
 func (c *CtlRulesDiffCmd) Run(p *CtlCmd) error {
-	cl, err := p.client()
+	cl, err := p.client(c.JSON)
 	if err != nil {
 		return err
 	}
@@ -782,7 +802,7 @@ func (c *CtlRulesDiffCmd) Run(p *CtlCmd) error {
 	if err != nil {
 		return err
 	}
-	if p.JSON {
+	if c.JSON {
 		fmt.Println(marshalIndent(out))
 		return nil
 	}
@@ -797,19 +817,19 @@ func (c *CtlRulesDiffCmd) Run(p *CtlCmd) error {
 }
 
 func (c *CtlRulesApplyCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "POST", fmt.Sprintf("/rules/%d/apply", c.ID), map[string]any{"version": c.Version, "agent_ids": c.Agent})
+	return runCtl(p, false, "POST", fmt.Sprintf("/rules/%d/apply", c.ID), map[string]any{"version": c.Version, "agent_ids": c.Agent})
 }
 
 func (c *CtlRulesUnassignCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "POST", "/rules/unassign", map[string]any{"agent_ids": c.Agent})
+	return runCtl(p, false, "POST", "/rules/unassign", map[string]any{"agent_ids": c.Agent})
 }
 
 func (c *CtlRulesToTemplateCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "POST", fmt.Sprintf("/rules/%d/to-template", c.ID), map[string]any{"version": c.Version, "name": c.Name, "description": c.Description})
+	return runCtl(p, false, "POST", fmt.Sprintf("/rules/%d/to-template", c.ID), map[string]any{"version": c.Version, "name": c.Name, "description": c.Description})
 }
 
 func (c *CtlRulesDeleteCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "DELETE", fmt.Sprintf("/rules/%d", c.ID), nil)
+	return runCtl(p, false, "DELETE", fmt.Sprintf("/rules/%d", c.ID), nil)
 }
 
 // --- templates ---
@@ -821,9 +841,12 @@ type CtlTemplatesCmd struct {
 	Update CtlTemplatesUpdateCmd `cmd:"" help:"Change an administrator template"`
 	Delete CtlTemplatesDeleteCmd `cmd:"" help:"Delete an administrator template"`
 }
-type CtlTemplatesListCmd struct{}
+type CtlTemplatesListCmd struct {
+	JSON bool `help:"Print the answer of the central as JSON"`
+}
 type CtlTemplatesShowCmd struct {
 	Name string `arg:""`
+	JSON bool   `help:"Print the answer of the central as JSON"`
 }
 type CtlTemplatesCreateCmd struct {
 	Name        string `arg:""`
@@ -843,10 +866,10 @@ type CtlTemplatesDeleteCmd struct {
 }
 
 func (c *CtlTemplatesListCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "GET", "/templates", nil, "name", "builtin", "updated_at", "description")
+	return runCtl(p, c.JSON, "GET", "/templates", nil, "name", "builtin", "updated_at", "description")
 }
 func (c *CtlTemplatesShowCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "GET", "/templates/"+url.PathEscape(c.Name), nil)
+	return runCtl(p, c.JSON, "GET", "/templates/"+url.PathEscape(c.Name), nil)
 }
 func (c *CtlTemplatesCreateCmd) Run(p *CtlCmd) error {
 	in := map[string]any{"name": c.Name, "description": c.Description}
@@ -862,7 +885,7 @@ func (c *CtlTemplatesCreateCmd) Run(p *CtlCmd) error {
 		}
 		in["content"] = raw
 	}
-	return runCtl(p, "POST", "/templates", in)
+	return runCtl(p, false, "POST", "/templates", in)
 }
 func (c *CtlTemplatesUpdateCmd) Run(p *CtlCmd) error {
 	raw, err := readJSONFile(c.File)
@@ -873,10 +896,10 @@ func (c *CtlTemplatesUpdateCmd) Run(p *CtlCmd) error {
 	if c.Description != nil {
 		in["description"] = *c.Description
 	}
-	return runCtl(p, "PUT", "/templates/"+url.PathEscape(c.Name), in)
+	return runCtl(p, false, "PUT", "/templates/"+url.PathEscape(c.Name), in)
 }
 func (c *CtlTemplatesDeleteCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "DELETE", "/templates/"+url.PathEscape(c.Name), nil)
+	return runCtl(p, false, "DELETE", "/templates/"+url.PathEscape(c.Name), nil)
 }
 
 // --- detections ---
@@ -901,10 +924,12 @@ type CtlDetectionsListCmd struct {
 	Suppressed   *string `type:"filter" placeholder:"true|false" help:"Only suppressed (true) or not suppressed (false) detections" enum:"true,false"`
 	Limit        int     `help:"Maximum rows (1 to 500)" default:"100"`
 	Offset       int     `help:"Rows to skip (0 to 1000000)" default:"0"`
+	JSON         bool    `help:"Print the answer of the central as JSON"`
 }
 type CtlDetectionsShowCmd struct {
 	Agent int64 `arg:""`
 	ID    int64 `arg:""`
+	JSON  bool  `help:"Print the answer of the central as JSON"`
 }
 type CtlDetectionsAckCmd struct {
 	Items []string `arg:"" help:"AGENT_ID:ID"`
@@ -950,10 +975,10 @@ func (c *CtlDetectionsListCmd) Run(p *CtlCmd) error {
 	}
 	q.Set("limit", fmt.Sprint(c.Limit))
 	q.Set("offset", fmt.Sprint(c.Offset))
-	return runCtl(p, "GET", "/detections?"+q.Encode(), nil, "agent_id", "id", "last_at", "agent_name", "category", "type", "os_user", "exe", "target", "count", "acknowledged_at", "suppressed")
+	return runCtl(p, c.JSON, "GET", "/detections?"+q.Encode(), nil, "agent_id", "id", "last_at", "agent_name", "category", "type", "os_user", "exe", "target", "count", "acknowledged_at", "suppressed")
 }
 func (c *CtlDetectionsShowCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "GET", fmt.Sprintf("/detections/%d/%d", c.Agent, c.ID), nil)
+	return runCtl(p, c.JSON, "GET", fmt.Sprintf("/detections/%d/%d", c.Agent, c.ID), nil)
 }
 
 // Run acknowledges the given detections. When any of them does not exist,
@@ -968,7 +993,7 @@ func (c *CtlDetectionsAckCmd) Run(p *CtlCmd) error {
 		}
 		items = append(items, map[string]int64{"agent_id": a, "id": id})
 	}
-	cl, err := p.client()
+	cl, err := p.client(false)
 	if err != nil {
 		return err
 	}
@@ -1028,7 +1053,9 @@ type CtlSuppressionsCmd struct {
 	Create CtlSuppressionsCreateCmd `cmd:"" help:"Create a suppression condition (empty fields match anything; exe and target accept *)"`
 	Delete CtlSuppressionsDeleteCmd `cmd:"" help:"Delete a suppression condition"`
 }
-type CtlSuppressionsListCmd struct{}
+type CtlSuppressionsListCmd struct {
+	JSON bool `help:"Print the answer of the central as JSON"`
+}
 type CtlSuppressionsCreateCmd struct {
 	Agent   *int64 `placeholder:"ID" help:"Only this agent id (omitted: all agents)"`
 	Type    string `placeholder:"T" help:"Detection type"`
@@ -1042,10 +1069,10 @@ type CtlSuppressionsDeleteCmd struct {
 }
 
 func (c *CtlSuppressionsListCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "GET", "/suppressions", nil, "id", "agent_name", "type", "os_user", "exe", "target", "comment", "created_by")
+	return runCtl(p, c.JSON, "GET", "/suppressions", nil, "id", "agent_name", "type", "os_user", "exe", "target", "comment", "created_by")
 }
 func (c *CtlSuppressionsCreateCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "POST", "/suppressions", c.body())
+	return runCtl(p, false, "POST", "/suppressions", c.body())
 }
 
 // body is the request of the command: agent_id only when --agent is given
@@ -1058,14 +1085,14 @@ func (c *CtlSuppressionsCreateCmd) body() map[string]any {
 	return in
 }
 func (c *CtlSuppressionsDeleteCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "DELETE", fmt.Sprintf("/suppressions/%d", c.ID), nil)
+	return runCtl(p, false, "DELETE", fmt.Sprintf("/suppressions/%d", c.ID), nil)
 }
 
 // --- accounts ---
 
 type CtlAccountsCmd struct {
 	List        CtlAccountsListCmd        `cmd:"" help:"List accounts"`
-	Create      CtlAccountsCreateCmd      `cmd:"" help:"Create an account (password from standard input)"`
+	Create      CtlAccountsCreateCmd      `cmd:"" help:"Create an account with a generated password, which is shown with the account"`
 	Email       CtlAccountsEmailCmd       `cmd:"" help:"Change the e-mail address (login ID) at once, without a verification code; ends the account's sessions"`
 	DisplayName CtlAccountsDisplayNameCmd `cmd:"" name:"display-name" help:"Change the display name"`
 	Role        CtlAccountsRoleCmd        `cmd:"" help:"Change the role"`
@@ -1112,8 +1139,11 @@ type CtlAccountsDeleteCmd struct {
 }
 
 func (c *CtlAccountsListCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "GET", "/accounts", nil, "id", "email", "display_name", "role", "language", "disabled", "notify", "locked_until", "created_at")
+	return runCtl(p, false, "GET", "/accounts", nil, "id", "email", "display_name", "role", "language", "disabled", "notify", "locked_until", "created_at")
 }
+
+// Run creates the account with a password made by GeneratePassword and
+// shows the account the central answers with that password added.
 func (c *CtlAccountsCreateCmd) Run(p *CtlCmd) error {
 	email, err := ValidateEmail(c.Email)
 	if err != nil {
@@ -1123,47 +1153,56 @@ func (c *CtlAccountsCreateCmd) Run(p *CtlCmd) error {
 	if err != nil {
 		return NewExitError(ExitArgument, err.Error())
 	}
-	pw, err := readNewPassword()
+	cl, err := p.client(false)
 	if err != nil {
 		return err
 	}
-	return runCtl(p, "POST", "/accounts", map[string]any{"email": email, "display_name": display, "role": c.Role, "language": c.Language, "password": pw})
+	pw := GeneratePassword()
+	out, err := cl.call("POST", "/accounts", map[string]any{"email": email, "display_name": display, "role": c.Role, "language": c.Language, "password": pw})
+	if err != nil {
+		return err
+	}
+	if m, ok := out.(map[string]any); ok {
+		m["password"] = pw
+	}
+	cl.show(out)
+	return nil
 }
 func (c *CtlAccountsEmailCmd) Run(p *CtlCmd) error {
 	email, err := ValidateEmail(c.Email)
 	if err != nil {
 		return NewExitError(ExitArgument, err.Error())
 	}
-	return runCtl(p, "PUT", fmt.Sprintf("/accounts/%d/email", c.ID), map[string]any{"email": email})
+	return runCtl(p, false, "PUT", fmt.Sprintf("/accounts/%d/email", c.ID), map[string]any{"email": email})
 }
 func (c *CtlAccountsDisplayNameCmd) Run(p *CtlCmd) error {
 	display, err := ValidateDisplayName(c.Name)
 	if err != nil {
 		return NewExitError(ExitArgument, err.Error())
 	}
-	return runCtl(p, "PUT", fmt.Sprintf("/accounts/%d/display-name", c.ID), map[string]any{"display_name": display})
+	return runCtl(p, false, "PUT", fmt.Sprintf("/accounts/%d/display-name", c.ID), map[string]any{"display_name": display})
 }
 func (c *CtlAccountsRoleCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "PUT", fmt.Sprintf("/accounts/%d/role", c.ID), map[string]any{"role": c.Role})
+	return runCtl(p, false, "PUT", fmt.Sprintf("/accounts/%d/role", c.ID), map[string]any{"role": c.Role})
 }
 func (c *CtlAccountsNotifyCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "PUT", fmt.Sprintf("/accounts/%d/notify", c.ID), map[string]any{"notify": c.State == "on"})
+	return runCtl(p, false, "PUT", fmt.Sprintf("/accounts/%d/notify", c.ID), map[string]any{"notify": c.State == "on"})
 }
 func (c *CtlAccountsPasswordCmd) Run(p *CtlCmd) error {
 	pw, err := readNewPassword()
 	if err != nil {
 		return err
 	}
-	return runCtl(p, "PUT", fmt.Sprintf("/accounts/%d/password", c.ID), map[string]any{"password": pw})
+	return runCtl(p, false, "PUT", fmt.Sprintf("/accounts/%d/password", c.ID), map[string]any{"password": pw})
 }
 func (c *CtlAccountsIDCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "POST", fmt.Sprintf("/accounts/%d/disable", c.ID), nil)
+	return runCtl(p, false, "POST", fmt.Sprintf("/accounts/%d/disable", c.ID), nil)
 }
 func (c *CtlAccountsEnableCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "POST", fmt.Sprintf("/accounts/%d/enable", c.ID), nil)
+	return runCtl(p, false, "POST", fmt.Sprintf("/accounts/%d/enable", c.ID), nil)
 }
 func (c *CtlAccountsDeleteCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "DELETE", fmt.Sprintf("/accounts/%d", c.ID), nil)
+	return runCtl(p, false, "DELETE", fmt.Sprintf("/accounts/%d", c.ID), nil)
 }
 
 // --- certificates, history ---
@@ -1171,9 +1210,13 @@ func (c *CtlAccountsDeleteCmd) Run(p *CtlCmd) error {
 type CtlCertsCmd struct {
 	Status CtlCertsStatusCmd `cmd:"" help:"Show the CA and server certificate status"`
 }
-type CtlCertsStatusCmd struct{}
+type CtlCertsStatusCmd struct {
+	JSON bool `help:"Print the answer of the central as JSON"`
+}
 
-func (c *CtlCertsStatusCmd) Run(p *CtlCmd) error { return runCtl(p, "GET", "/certificates", nil) }
+func (c *CtlCertsStatusCmd) Run(p *CtlCmd) error {
+	return runCtl(p, c.JSON, "GET", "/certificates", nil)
+}
 
 // CtlHistoryCmd shows the history; --category, when given a value other
 // than the empty one (type "filter": the flag stays nil, as when it is not
@@ -1183,6 +1226,7 @@ type CtlHistoryCmd struct {
 	Category *string `type:"filter" placeholder:"C" help:"Only rows of this category: ${history_categories_help}" enum:"${history_categories}"`
 	Limit    int     `help:"Maximum rows (1 to 500)" default:"50"`
 	Offset   int     `help:"Rows to skip (0 to 10000000)" default:"0"`
+	JSON     bool    `help:"Print the answer of the central as JSON"`
 }
 
 func (c *CtlHistoryCmd) Run(p *CtlCmd) error {
@@ -1192,5 +1236,5 @@ func (c *CtlHistoryCmd) Run(p *CtlCmd) error {
 	if c.Category != nil {
 		q.Set("category", *c.Category)
 	}
-	return runCtl(p, "GET", "/history?"+q.Encode(), nil, "at", "account_name", "category", "action", "target", "detail", "remote_addr", "count")
+	return runCtl(p, c.JSON, "GET", "/history?"+q.Encode(), nil, "at", "account_name", "category", "action", "target", "detail", "remote_addr", "count")
 }

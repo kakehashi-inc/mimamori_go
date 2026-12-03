@@ -120,7 +120,7 @@ collect:
 		for _, g := range m.Groups() {
 			// Only the named groups of the pattern as written give values
 			// (not the names generated for unnamed groups).
-			if !cp.names[g.Name] || len(g.Captures) == 0 || g.Length == 0 {
+			if !cp.names[g.Name] || len(g.Captures) == 0 || g.RuneLength == 0 {
 				continue
 			}
 			v := g.String()

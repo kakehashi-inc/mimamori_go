@@ -46,7 +46,7 @@ func (c *core) processTokenExpiry(now time.Time) {
 		return models.SetSetting(tx, settingLastTokenCheck, strconv.FormatInt(n, 10))
 	})
 	if err != nil {
-		c.logger.Printf("token expiry (repeated at the next run): %v", err)
+		c.warnf("token expiry (repeated at the next run): %v", err)
 	}
 }
 
@@ -67,13 +67,13 @@ func (c *core) retention(now time.Time) {
 	cut := now.Add(-time.Duration(c.conf().RetentionDays) * 24 * time.Hour).Unix()
 	agents, err := models.ListAgents(c.db.Read())
 	if err != nil {
-		c.logger.Printf("retention: list of agents: %v", err)
+		c.warnf("retention: list of agents: %v", err)
 	}
 	for _, a := range agents {
 		name := c.agentDisplayName(a)
 		tdb, err := c.targetDB(a)
 		if err != nil {
-			c.logger.Printf("retention of %s: database: %v", name, err)
+			c.warnf("retention of %s: database: %v", name, err)
 			continue
 		}
 		// One transaction for the target. A statement that fails does not
@@ -86,19 +86,19 @@ func (c *core) retention(now time.Time) {
 			return nil
 		})
 		if err != nil {
-			c.logger.Printf("retention of %s: %v", name, err)
+			c.warnf("retention of %s: %v", name, err)
 			continue
 		}
 		if detectionsErr != nil {
-			c.logger.Printf("retention of detections of %s: %v", name, detectionsErr)
+			c.warnf("retention of detections of %s: %v", name, detectionsErr)
 		} else if detections > 0 {
-			c.logger.Printf("retention: removed %d detection(s) of %s", detections, name)
+			c.infof("retention: removed %d detection(s) of %s", detections, name)
 		}
 		if runs > 0 {
-			c.logger.Printf("retention: removed %d command run(s) of %s", runs, name)
+			c.infof("retention: removed %d command run(s) of %s", runs, name)
 		}
 		if runsErr != nil {
-			c.logger.Printf("retention of command runs of %s: %v", name, runsErr)
+			c.warnf("retention of command runs of %s: %v", name, runsErr)
 		}
 	}
 	// One transaction for the central database; as for the targets, a
@@ -148,10 +148,10 @@ func (c *core) retention(now time.Time) {
 		return nil
 	})
 	for _, line := range failed {
-		c.logger.Print(line)
+		c.warnf("%s", line)
 	}
 	if err != nil {
-		c.logger.Printf("retention of the central database: %v", err)
+		c.warnf("retention of the central database: %v", err)
 	}
 }
 
@@ -196,7 +196,7 @@ func (c *core) notify(now time.Time) {
 		// again; only the marking is retried.
 		if sent, ok := c.sentUnmarked(n.ID); ok {
 			if err := c.markNotificationSent(n.ID, sent); err != nil {
-				c.logger.Printf("notification %d: sent, but still not marked as sent (will retry the marking): %v", n.ID, err)
+				c.warnf("notification %d: sent, but still not marked as sent (will retry the marking): %v", n.ID, err)
 				return
 			}
 			continue
@@ -208,15 +208,15 @@ func (c *core) notify(now time.Time) {
 		err := c.sendMail(c.conf().SMTP, to, n.Subject, n.Body)
 		if err != nil {
 			if merr := c.db.Write(func(tx models.Writer) error { return models.MarkNotificationAttempt(tx, n.ID, 0, err.Error()) }); merr != nil {
-				c.logger.Printf("notification %d: recording the failed attempt: %v", n.ID, merr)
+				c.errorf("notification %d: recording the failed attempt: %v", n.ID, merr)
 			}
-			c.logger.Printf("notification %d: send failed (will retry): %v", n.ID, err)
+			c.warnf("notification %d: send failed (will retry): %v", n.ID, err)
 			return
 		}
 		sent := time.Now().Unix()
 		if err := c.markNotificationSent(n.ID, sent); err != nil {
 			c.rememberSentUnmarked(n.ID, sent)
-			c.logger.Printf("notification %d: sent, but not marked as sent (will retry the marking, not the sending): %v", n.ID, err)
+			c.warnf("notification %d: sent, but not marked as sent (will retry the marking, not the sending): %v", n.ID, err)
 			return
 		}
 	}
@@ -264,7 +264,7 @@ func (c *core) rememberSentUnmarked(id, sent int64) {
 func (c *core) notificationRecipients() []string {
 	accounts, err := models.ListNotifyEmails(c.db.Read())
 	if err != nil {
-		c.logger.Printf("notification recipients: %v", err)
+		c.warnf("notification recipients: %v", err)
 		return nil
 	}
 	return accounts
@@ -334,7 +334,7 @@ func (c *core) composeNotification(now time.Time) {
 		return models.InsertNotification(tx, &models.Notification{Subject: subject, Body: b.String()})
 	})
 	if err != nil {
-		c.logger.Printf("notification: %v", err)
+		c.warnf("notification: %v", err)
 		return
 	}
 	for _, g := range groups {
@@ -345,7 +345,7 @@ func (c *core) composeNotification(now time.Time) {
 			})
 		}
 		if err != nil {
-			c.logger.Printf("notification: marking %d detection(s) of %s as notified: %v", len(g.tdbIDs), g.name, err)
+			c.warnf("notification: marking %d detection(s) of %s as notified: %v", len(g.tdbIDs), g.name, err)
 		}
 	}
 }

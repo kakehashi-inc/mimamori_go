@@ -2,7 +2,6 @@ package workers
 
 import (
 	"errors"
-	"log"
 	"os"
 	"path/filepath"
 	"time"
@@ -59,13 +58,13 @@ func (c *core) clearDisabledBuiltin(agent *models.Agent) {
 	}
 	db, err := modules.OpenSQLite(path, modules.SchemaAgentLocal)
 	if err != nil {
-		c.logger.Printf("built-in agent: local database: %v", err)
+		c.warnf("built-in agent: local database: %v", err)
 		return
 	}
 	defer db.Close()
 	removed, err := modules.ClearStoredRule(db)
 	if err != nil {
-		c.logger.Printf("built-in agent is disabled, but removing its audit rules failed: %v", err)
+		c.warnf("built-in agent is disabled, but removing its audit rules failed: %v", err)
 		return
 	}
 	if !removed {
@@ -73,12 +72,12 @@ func (c *core) clearDisabledBuiltin(agent *models.Agent) {
 	}
 	m := modules.M("apply.builtin_disabled")
 	msg := m.Text()
-	c.logger.Printf("%s (key %s, %s)", msg, modules.AuditKey, modules.AuditRulesFile)
+	c.infof("%s (key %s, %s)", msg, modules.AuditKey, modules.AuditRulesFile)
 	err = c.db.Write(func(tx models.Writer) error {
 		return models.SetAgentApplyNone(tx, agent.ID, msg, applyI18nText(&m, nil), time.Now().Unix())
 	})
 	if err != nil {
-		c.logger.Printf("built-in agent: %v", err)
+		c.errorf("built-in agent: %v", err)
 	}
 	c.history(nil, models.HistRule, "apply_result_"+modules.ApplyStatusNone, c.agentDisplayName(agent), m)
 }
@@ -121,12 +120,12 @@ func (c *core) startBuiltinAgent(agent *models.Agent, stop <-chan struct{}) func
 		}
 		return none
 	}
-	logger := log.New(c.logger.Writer(), "[builtin-agent] ", log.LstdFlags)
+	logger := modules.WithMessagePrefix(c.logger, "[builtin-agent] ")
 	rt := modules.NewAgentRuntime(db, &inProcessTransport{c: c, agentID: agent.ID}, logger)
 	rt.SetWorkers(workers)
 	done := make(chan struct{})
 	c.setBuiltinStatus(true, modules.Msg{})
-	logger.Printf("started (agent workers %d)", workers)
+	modules.LogInfof(logger, "started (agent workers %d)", workers)
 	go func() {
 		defer close(done)
 		defer db.Close()

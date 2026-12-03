@@ -71,7 +71,7 @@ func TestCLIHistoryEntriesCoded(t *testing.T) {
 	prevStdin := stdin
 	t.Cleanup(func() { SetDataDir(prevDir); stdin = prevStdin })
 
-	stdin = bufio.NewReader(strings.NewReader("Admin-pass-123\nOther-pass-456\n"))
+	stdin = bufio.NewReader(strings.NewReader("Other-pass-456\n"))
 	if err := (&CentralInitAdminCmd{Email: "root@example.com", DisplayName: "Root", Language: "auto"}).Run(); err != nil {
 		t.Fatal(err)
 	}

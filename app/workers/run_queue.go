@@ -118,7 +118,7 @@ func requeueRequests(tx models.Writer, a *models.Agent, why string) ([]requeuedR
 // logRequeued writes the log line of each request that waits again.
 func (c *core) logRequeued(list []requeuedRequest) {
 	for _, r := range list {
-		c.logger.Printf("run request %d of %s waits again: %s", r.id, r.agent, r.why)
+		c.infof("run request %d of %s waits again: %s", r.id, r.agent, r.why)
 	}
 }
 
@@ -162,7 +162,7 @@ func (c *core) runRequestsStep(now time.Time) {
 		return err
 	})
 	if err != nil {
-		c.logger.Printf("run requests: %v", err)
+		c.warnf("run requests: %v", err)
 		return
 	}
 	c.logRequeued(requeued)

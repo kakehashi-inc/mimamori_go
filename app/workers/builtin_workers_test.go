@@ -3,7 +3,6 @@ package workers
 import (
 	"bytes"
 	"encoding/json"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -138,7 +137,7 @@ func TestBuiltinAgentPanicInRound(t *testing.T) {
 	b, _ := models.GetBuiltinAgent(e.c.db.Read())
 	fakeAuditTools(t)
 	var logged lockedLog
-	e.c.logger = log.New(&logged, "", 0)
+	e.c.logger = bareLogger(&logged)
 	cfg := *e.c.conf()
 	enabled := true
 	cfg.BuiltinAgent = &enabled

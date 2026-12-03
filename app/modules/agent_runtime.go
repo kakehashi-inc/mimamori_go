@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"maps"
 	"runtime/debug"
 	"strconv"
@@ -71,8 +71,9 @@ const (
 // change is read inside that Write. A request to the central, an external
 // program, a file walk or a running command never happens inside a Write.
 type AgentRuntime struct {
-	DB     *DB
-	Logger *log.Logger
+	DB *DB
+	// Logger receives the agent's log; nil writes nothing.
+	Logger *slog.Logger
 
 	// mon is the state of the monitoring step, touched only by the worker
 	// that processes the step.
@@ -261,14 +262,14 @@ func sameAssignment(a, b *RuleAssignment) bool {
 }
 
 // NewAgentRuntime loads the stored state. tr is the transport to the central.
-func NewAgentRuntime(db *DB, tr AgentTransport, logger *log.Logger) *AgentRuntime {
+func NewAgentRuntime(db *DB, tr AgentTransport, logger *slog.Logger) *AgentRuntime {
 	rt := &AgentRuntime{DB: db, Logger: logger, workers: 1, comm: commState{transport: tr}, early: make(chan struct{}, 1)}
 	// The program wrote the stored interval itself (a positive number).
 	if n, err := strconv.Atoi(models.GetLocalState(db.Read(), stateCheckInterval)); err == nil && n > 0 {
 		rt.link.syncInterval = n
 	}
-	rt.out = newOutbox(db, rt.logf)
-	rt.leftovers.logf = rt.logf
+	rt.out = newOutbox(db, rt.warnf, rt.errorf)
+	rt.leftovers.logf = rt.errorf
 	if v := models.GetLocalState(db.Read(), stateRule); v != "" {
 		var r RuleAssignment
 		if json.Unmarshal([]byte(v), &r) == nil {
@@ -295,11 +296,11 @@ func (rt *AgentRuntime) SetWorkers(n int) {
 	rt.sched.setWorkers(rt.workers)
 }
 
-func (rt *AgentRuntime) logf(format string, a ...any) {
-	if rt.Logger != nil {
-		rt.Logger.Printf(format, a...)
-	}
-}
+// infof, warnf and errorf write to the agent's log at the levels Info,
+// Warn and Error (LogInfof).
+func (rt *AgentRuntime) infof(format string, a ...any)  { LogInfof(rt.Logger, format, a...) }
+func (rt *AgentRuntime) warnf(format string, a ...any)  { LogWarnf(rt.Logger, format, a...) }
+func (rt *AgentRuntime) errorf(format string, a ...any) { LogErrorf(rt.Logger, format, a...) }
 
 // recovered runs fn and recovers a panic of it: the panic is logged with its
 // stack after the prefix what ("worker panic", "communication panic") and
@@ -308,7 +309,7 @@ func (rt *AgentRuntime) recovered(what string, fn func()) (panicked bool) {
 	defer func() {
 		if v := recover(); v != nil {
 			panicked = true
-			rt.logf("%s: %v\n%s", what, v, debug.Stack())
+			rt.errorf("%s: %v\n%s", what, v, debug.Stack())
 		}
 	}()
 	fn()
@@ -321,7 +322,7 @@ func (rt *AgentRuntime) ReapplyStored() {
 	if rt.mon.rule == nil {
 		return
 	}
-	rt.logf("re-applying rule %q version %d", rt.mon.rule.Name, rt.mon.rule.Version)
+	rt.infof("re-applying rule %q version %d", rt.mon.rule.Name, rt.mon.rule.Version)
 	rt.applyRule(rt.mon.rule, true)
 }
 
@@ -360,11 +361,11 @@ func (rt *AgentRuntime) Run(stop <-chan struct{}) {
 		c.cutRequests(stop)
 	}
 	if err := recordRunningWorkers(rt.DB, rt.workers); err != nil {
-		rt.logf("failed to record the worker count in use: %v", err)
+		rt.warnf("failed to record the worker count in use: %v", err)
 	}
 	defer func() {
 		if err := clearRunningWorkers(rt.DB); err != nil {
-			rt.logf("failed to clear the worker count in use: %v", err)
+			rt.warnf("failed to clear the worker count in use: %v", err)
 		}
 	}()
 	var unstored []*interruptedRun
@@ -372,7 +373,7 @@ func (rt *AgentRuntime) Run(stop <-chan struct{}) {
 	rt.recovered("panic", func() { unstored, unread = rt.recoverInterruptedRuns() })
 	if unread != nil {
 		first, _ := rt.recordRetryWaits()
-		rt.logf("reading unfinished command set runs failed (no command set starts until they are read), tried again in %s: %v", first, unread)
+		rt.warnf("reading unfinished command set runs failed (no command set starts until they are read), tried again in %s: %v", first, unread)
 		rt.sched.awaitUnfinishedRead()
 	}
 	rt.recovered("worker panic", rt.sched.start)
@@ -576,7 +577,7 @@ func (rt *AgentRuntime) applyRule(ra *RuleAssignment, reapply bool) {
 		result.setMessage(M("apply.validation_failed", "problems", firstProblems(ps, 5)))
 		rt.mon.failedRule = ruleKey(ra)
 		rt.setApply(result)
-		rt.logf("rule %q version %d rejected: %s", ra.Name, ra.Version, result.Message)
+		rt.errorf("rule %q version %d rejected: %s", ra.Name, ra.Version, result.Message)
 		return
 	}
 	res := ResolveRule(&ra.Content)
@@ -587,7 +588,7 @@ func (rt *AgentRuntime) applyRule(ra *RuleAssignment, reapply bool) {
 		result.setMessage(AsMsg(err))
 		rt.mon.failedRule = ruleKey(ra)
 		rt.setApply(result)
-		rt.logf("rule %q version %d not applied: %v", ra.Name, ra.Version, err)
+		rt.errorf("rule %q version %d not applied: %v", ra.Name, ra.Version, err)
 		return
 	}
 	rt.mon.failedRule = ""
@@ -601,13 +602,13 @@ func (rt *AgentRuntime) applyRule(ra *RuleAssignment, reapply bool) {
 	rt.noteScanConfig(ra.Content.Writable.Base + "|" + fmt.Sprint(ra.Content.Writable.AllowedPaths))
 	b, _ := json.Marshal(ra)
 	if err := rt.DB.Write(func(tx models.Writer) error { return models.SetLocalState(tx, stateRule, string(b)) }); err != nil {
-		rt.logf("failed to store the applied rule: %v", err)
+		rt.warnf("failed to store the applied rule: %v", err)
 	}
 	rt.mon.rule = ra
 	rt.mon.lastOK = result
 	rt.setApply(result)
 	if !reapply {
-		rt.logf("rule %q version %d applied: %s", ra.Name, ra.Version, result.Message)
+		rt.infof("rule %q version %d applied: %s", ra.Name, ra.Version, result.Message)
 	}
 }
 
@@ -642,7 +643,7 @@ func (rt *AgentRuntime) removeRule() {
 		failed.setMessage(M("apply.none_remove_failed", "cause", AsMsg(err)))
 		if rt.mon.lastApply == nil || rt.mon.lastApply.Status != "error" || rt.mon.lastApply.Message != failed.Message {
 			rt.setApply(failed)
-			rt.logf("%s", failed.Message)
+			rt.warnf("%s", failed.Message)
 		}
 		return
 	}
@@ -652,12 +653,12 @@ func (rt *AgentRuntime) removeRule() {
 	if err := rt.DB.Write(func(tx models.Writer) error {
 		return models.DeleteLocalState(tx, stateRule, stateApply, stateAuditGlobals)
 	}); err != nil {
-		rt.logf("failed to clear the stored rule: %v", err)
+		rt.warnf("failed to clear the stored rule: %v", err)
 	}
 	rt.mon.rule, rt.mon.lastOK, rt.mon.failedRule = nil, nil, ""
 	rt.mon.lastApply = &ApplyResult{Status: ApplyStatusNone, At: now}
 	rt.mon.lastApply.setMessage(M("apply.none_removed"))
-	rt.logf("no rule is assigned: the audit rules with key %s and %s were removed%s", AuditKey, AuditRulesFile, restoredNote(restore))
+	rt.infof("no rule is assigned: the audit rules with key %s and %s were removed%s", AuditKey, AuditRulesFile, restoredNote(restore))
 }
 
 // restoredNote describes the global audit settings set back by a removal
@@ -807,11 +808,11 @@ func (rt *AgentRuntime) collectAudit(c *RuleContent, users map[int]string) []Det
 	_ = json.Unmarshal([]byte(models.GetLocalState(rt.DB.Read(), stateLastAuditEvent)), &last)
 	events, next, err := CollectAuditEvents(rt.stop, last)
 	if errors.Is(err, ErrToolStopped) {
-		rt.logf("reading the audit log was ended by the stop; the next start reads from the same position")
+		rt.infof("reading the audit log was ended by the stop; the next start reads from the same position")
 		return nil
 	}
 	if err != nil {
-		rt.logf("reading the audit log failed: %v", err)
+		rt.warnf("reading the audit log failed: %v", err)
 		return nil
 	}
 	ds := AggregateAuditEvents(events, c, users)
@@ -825,7 +826,7 @@ func (rt *AgentRuntime) collectAudit(c *RuleContent, users map[int]string) []Det
 		})
 	}
 	if err != nil {
-		rt.logf("reading the audit log: storing the position and its detections failed (the next check reads the same records again): %v", err)
+		rt.warnf("reading the audit log: storing the position and its detections failed (the next check reads the same records again): %v", err)
 		return nil
 	}
 	return ds
@@ -1034,13 +1035,13 @@ func (rt *AgentRuntime) scanFiles(c *RuleContent, res *ResolvedRule, cycleStart 
 		var pass writablePass
 		if wResume != "" {
 			loadJSONState(rd, stateWritablePass, &pass)
-			rt.logf("writable scan of %s continues at %s", c.Writable.Base, wResume)
+			rt.infof("writable scan of %s continues at %s", c.Writable.Base, wResume)
 		} else {
 			pass = writablePass{StartedAt: now}
 		}
 		wr, err := ScanWritableFrom(c.Writable.Base, c.Writable.AllowedPaths, uids, c.Writable.Category, wResume, limit)
 		if err != nil {
-			rt.logf("writable scan of %s failed: %v", c.Writable.Base, err)
+			rt.warnf("writable scan of %s failed: %v", c.Writable.Base, err)
 		} else {
 			var fresh []DetectionReport
 			var newSince map[string]int64
@@ -1143,11 +1144,11 @@ func (rt *AgentRuntime) scanFiles(c *RuleContent, res *ResolvedRule, cycleStart 
 			case err != nil:
 				// Nothing of the walk was stored: the next check walks the
 				// same part again.
-				rt.logf("writable scan of %s: storing the result failed: %v", c.Writable.Base, err)
+				rt.warnf("writable scan of %s: storing the result failed: %v", c.Writable.Base, err)
 			case wr.Truncated:
-				rt.logf("writable scan of %s stopped after %d entries; the next check continues at %s", c.Writable.Base, limit, wr.ResumeAt)
+				rt.infof("writable scan of %s stopped after %d entries; the next check continues at %s", c.Writable.Base, limit, wr.ResumeAt)
 			case wResume != "":
-				rt.logf("writable scan of %s completed the pass started at %s", c.Writable.Base,
+				rt.infof("writable scan of %s completed the pass started at %s", c.Writable.Base,
 					time.Unix(newPass.StartedAt, 0).Local().Format("2006-01-02 15:04:05 MST"))
 			}
 			if err == nil {
@@ -1175,11 +1176,11 @@ func (rt *AgentRuntime) scanFiles(c *RuleContent, res *ResolvedRule, cycleStart 
 				return v
 			}
 			if eResume != "" {
-				rt.logf("executed-file scan continues at %s", eResume)
+				rt.infof("executed-file scan continues at %s", eResume)
 			}
 			found, skipped, stop, err := ScanExecFilesFrom(c.Writable.Base, roots, c, since, eResume, limit)
 			if err != nil {
-				rt.logf("executed-file scan failed: %v", err)
+				rt.warnf("executed-file scan failed: %v", err)
 			} else {
 				// The walked part is scanned up to ctimeMargin seconds before
 				// the cycle start: files whose status changed at or after it
@@ -1234,11 +1235,11 @@ func (rt *AgentRuntime) scanFiles(c *RuleContent, res *ResolvedRule, cycleStart 
 				case err != nil:
 					// Nothing of the walk was stored: the next check walks
 					// the same part again.
-					rt.logf("executed-file scan: storing the result failed: %v", err)
+					rt.warnf("executed-file scan: storing the result failed: %v", err)
 				case stop != "":
-					rt.logf("executed-file scan stopped after %d entries; the next check continues at %s", limit, stop)
+					rt.infof("executed-file scan stopped after %d entries; the next check continues at %s", limit, stop)
 				case eResume != "":
-					rt.logf("executed-file scan completed its pass")
+					rt.infof("executed-file scan completed its pass")
 				}
 				if err == nil {
 					out = append(out, fresh...)
@@ -1249,7 +1250,7 @@ func (rt *AgentRuntime) scanFiles(c *RuleContent, res *ResolvedRule, cycleStart 
 	}
 	if rootSinceChanged {
 		if err := rt.DB.Write(func(tx models.Writer) error { return saveJSONState(tx, stateRootSince, rootSince) }); err != nil {
-			rt.logf("file scans: storing the since times of the roots failed: %v", err)
+			rt.warnf("file scans: storing the since times of the roots failed: %v", err)
 		}
 	}
 	return out
@@ -1282,8 +1283,8 @@ func (rt *AgentRuntime) report() {
 	dropped, err := rt.out.queuePeriodic(req)
 	switch {
 	case err != nil:
-		rt.logf("queuing the periodic report failed (the detections found are kept for the next report): %v", err)
+		rt.warnf("queuing the periodic report failed (the detections found are kept for the next report): %v", err)
 	case dropped > 0:
-		rt.logf("report storage limit reached: dropped %d detection(s)", dropped)
+		rt.errorf("report storage limit reached: dropped %d detection(s)", dropped)
 	}
 }

@@ -2,7 +2,6 @@ package modules
 
 import (
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -160,12 +159,12 @@ func TestStopWhileStartRecordWaits(t *testing.T) {
 				// Right after the start of the run was stored, before its
 				// command is started and recorded.
 				var once sync.Once
-				rt.Logger = log.New(writerFunc(func(p []byte) (int, error) {
+				rt.Logger = bareLogger(writerFunc(func(p []byte) (int, error) {
 					if strings.Contains(string(p), "started (manual") {
 						once.Do(holdWrite)
 					}
 					return logs.Write(p)
-				}), "", 0)
+				}))
 			} else {
 				holdWrite()
 			}
@@ -215,12 +214,12 @@ func TestStopWhileStartRecordWaits(t *testing.T) {
 func TestStopBeforeFirstCommand(t *testing.T) {
 	var logs lockedLog
 	rt, stop, sig := stopRuntime(t, &logs, "sleep 30")
-	rt.Logger = log.New(writerFunc(func(p []byte) (int, error) {
+	rt.Logger = bareLogger(writerFunc(func(p []byte) (int, error) {
 		if strings.Contains(string(p), "started (manual") {
 			close(stop)
 		}
 		return logs.Write(p)
-	}), "", 0)
+	}))
 	job := nextCommandJob(rt)
 	if !rt.runCommandJob(job) {
 		t.Fatal("the run counts as not started")

@@ -166,7 +166,7 @@ func (rt *AgentRuntime) sync() {
 		// Without the list the central could take a running request for
 		// ended; the sync is left out and the round goes on as after a
 		// failed sync.
-		rt.logf("sync: reading the running command set runs failed: %v", err)
+		rt.warnf("sync: reading the running command set runs failed: %v", err)
 		return
 	}
 	ruleID, ruleVersion, lastApply := rt.link.applied()
@@ -210,7 +210,7 @@ func (rt *AgentRuntime) storeCheckInterval(sec int) {
 	if err := rt.DB.Write(func(tx models.Writer) error {
 		return models.SetLocalState(tx, stateCheckInterval, strconv.Itoa(sec))
 	}); err != nil {
-		rt.logf("failed to store the check interval: %v", err)
+		rt.warnf("failed to store the check interval: %v", err)
 	}
 }
 
@@ -257,13 +257,13 @@ func (rt *AgentRuntime) saveConfigUpdates(resp *SyncResponse) {
 	if err := rt.DB.Write(cfg.Save); err != nil {
 		// Keep using the old token; the central hands out the same new value
 		// again on the next connection.
-		rt.logf("failed to save configuration (token renewal or CA update postponed): %v", err)
+		rt.warnf("failed to save configuration (token renewal or CA update postponed): %v", err)
 		return
 	}
 	*rt.comm.config = cfg
 	rt.link.setCAs(cfg.CAPEMs)
 	if renewed {
-		rt.logf("token renewed; new expiry %s", time.Unix(cfg.TokenExpiresAt, 0).Local().Format("2006-01-02 15:04:05 MST"))
+		rt.infof("token renewed; new expiry %s", time.Unix(cfg.TokenExpiresAt, 0).Local().Format("2006-01-02 15:04:05 MST"))
 	}
 	if rt.comm.onConfigSaved != nil {
 		rt.comm.onConfigSaved(rt.comm.config)
@@ -277,33 +277,33 @@ func (rt *AgentRuntime) logConnectionError(op string, err error) {
 	case errors.Is(err, errRequestCut):
 		// A cut report keeps its batch (the last report sends it again); the
 		// requests a cut sync was handed are given back by the last report.
-		rt.logf("%s: cut by the agent's stop", op)
+		rt.infof("%s: cut by the agent's stop", op)
 		return
 	case errors.As(err, &he) && he.Status == 401:
-		rt.logf("%s: the central rejected the token (expired, revoked, reissued or bound to another agent instance). Re-initialize the agent with a valid token", op)
+		rt.errorf("%s: the central rejected the token (expired, revoked, reissued or bound to another agent instance). Re-initialize the agent with a valid token", op)
 	case IsSilenceCut(err):
 		// The batch of a cut report stays recorded and is sent again in the
 		// next round.
-		rt.logf("%s: the central sent nothing for %d seconds: %v", op, int(IdleTimeout/time.Second), err)
+		rt.warnf("%s: the central sent nothing for %d seconds: %v", op, int(IdleTimeout/time.Second), err)
 	case IsCertificateError(err):
-		rt.logf("%s: the central certificate is not signed by a trusted CA (%v). If the CA was rolled over while this agent was offline, re-initialize the agent", op, err)
+		rt.errorf("%s: the central certificate is not signed by a trusted CA (%v). If the CA was rolled over while this agent was offline, re-initialize the agent", op, err)
 	case errors.As(err, &he):
-		rt.logf("%s: the central answered %v", op, err)
+		rt.warnf("%s: the central answered %v", op, err)
 	case errors.As(err, &ne), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
 		// A network error, or a connection the peer closed before the
 		// answer was complete (in the TLS handshake, after the request, in
 		// the middle of the answer).
-		rt.logf("%s: cannot reach the central: %v", op, err)
+		rt.warnf("%s: cannot reach the central: %v", op, err)
 	case rt.comm.config == nil:
 		// The built-in agent hands its requests to the central in process.
-		rt.logf("%s: the central could not take it: %v", op, err)
+		rt.warnf("%s: the central could not take it: %v", op, err)
 	default:
-		rt.logf("%s failed: %v", op, err)
+		rt.warnf("%s failed: %v", op, err)
 	}
 	if rt.comm.config != nil && rt.comm.config.TokenExpiresAt > 0 {
 		left := time.Until(time.Unix(rt.comm.config.TokenExpiresAt, 0))
 		if left < time.Duration(DefaultTokenRenewDays)*24*time.Hour {
-			rt.logf("warning: the token expires at %s (in %s) and could not be renewed",
+			rt.warnf("warning: the token expires at %s (in %s) and could not be renewed",
 				time.Unix(rt.comm.config.TokenExpiresAt, 0).Local().Format("2006-01-02 15:04:05 MST"), left.Round(time.Minute))
 		}
 	}

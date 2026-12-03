@@ -83,7 +83,7 @@ func (c *CentralStatusCmd) Run() error {
 			}
 			db.Close()
 			if cfgErr != nil {
-				fmt.Printf("%-16s %v\n", "configuration:", cfgErr)
+				fmt.Fprintf(os.Stderr, "%-16s %v\n", "configuration:", cfgErr)
 			}
 			for _, line := range []struct{ label, item, prefix string }{
 				{"web:", "web_listen", "https://"},
@@ -156,7 +156,7 @@ func (c *AgentStatusCmd) Run() error {
 	} else if db, err := OpenSQLite(dbPath, SchemaAgentLocal); IsOtherBuildDB(err) {
 		return DBOpenFailed(err, ExitConfig, "local database")
 	} else if err != nil {
-		fmt.Printf("%-16s %v\n", "local database:", err)
+		fmt.Fprintf(os.Stderr, "%-16s %v\n", "local database:", err)
 	} else {
 		rd := db.Read()
 		if cfg, err := LoadAgentConfig(rd); err == nil {
@@ -166,7 +166,7 @@ func (c *AgentStatusCmd) Run() error {
 				fmt.Printf("%-16s %s\n", "token expires:", time.Unix(cfg.TokenExpiresAt, 0).Local().Format("2006-01-02 15:04:05"))
 			}
 		} else {
-			fmt.Printf("%-16s %v\n", "configuration:", err)
+			fmt.Fprintf(os.Stderr, "%-16s %v\n", "configuration:", err)
 		}
 		fmt.Printf("%-16s %s\n", "agent workers:", agentWorkersStatus(rd, running))
 		var rule RuleAssignment

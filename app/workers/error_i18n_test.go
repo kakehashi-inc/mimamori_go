@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -177,7 +176,7 @@ func TestGateOwnAnswersCarryMessage(t *testing.T) {
 	g := &requestGate{
 		next:   http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("test") }),
 		budget: newBodyBudget(modules.MaxBufferedBytes),
-		logger: log.New(io.Discard, "", 0),
+		logger: bareLogger(io.Discard),
 	}
 	for _, c := range []struct {
 		name   string

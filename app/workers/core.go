@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -37,7 +37,7 @@ type core struct {
 	dataDir   string
 	spaFS     fs.FS
 	assets    *webAssets // from the frontend build manifest (webHandler)
-	logger    *log.Logger
+	logger    *slog.Logger
 	serverKey []byte
 	hostname  string
 	// cliSecret authenticates the management CLI (see writeCLISecret).
@@ -155,7 +155,7 @@ type targetEntry struct {
 	err   error
 }
 
-func newCore(db *modules.DB, cfg *modules.CentralConfig, dataDir string, logger *log.Logger) *core {
+func newCore(db *modules.DB, cfg *modules.CentralConfig, dataDir string, logger *slog.Logger) *core {
 	h, _ := os.Hostname()
 	c := &core{db: db, started: cfg, dataDir: dataDir, logger: logger, hostname: h, targets: map[int64]*targetEntry{}, refusedTargets: map[int64]bool{}, sendMail: modules.SendMailTo}
 	c.cfg.Store(cfg)
@@ -164,6 +164,12 @@ func newCore(db *modules.DB, cfg *modules.CentralConfig, dataDir string, logger 
 
 // conf returns the configuration in effect.
 func (c *core) conf() *modules.CentralConfig { return c.cfg.Load() }
+
+// infof, warnf and errorf write to the central's log at the levels Info,
+// Warn and Error (modules.LogInfof).
+func (c *core) infof(format string, a ...any)  { modules.LogInfof(c.logger, format, a...) }
+func (c *core) warnf(format string, a ...any)  { modules.LogWarnf(c.logger, format, a...) }
+func (c *core) errorf(format string, a ...any) { modules.LogErrorf(c.logger, format, a...) }
 
 // reloadConfig reads the stored configuration again so changes made on the
 // settings screen or with "central config" take effect without a restart
@@ -175,7 +181,7 @@ func (c *core) reloadConfig() {
 	defer c.configMu.Unlock()
 	cfg, err := modules.LoadCentralConfig(c.db.Read())
 	if err != nil {
-		c.logger.Printf("configuration not reloaded: %v", err)
+		c.warnf("configuration not reloaded: %v", err)
 		return
 	}
 	cfg.KeepRestartItems(c.started)
@@ -256,7 +262,7 @@ func (c *core) targetDB(a *models.Agent) (*modules.DB, error) {
 		}
 		c.targetsMu.Unlock()
 		if logIt {
-			c.logger.Print(t.err)
+			c.errorf("%v", t.err)
 		}
 	}
 	return t.db, t.err
@@ -441,7 +447,7 @@ func (c *core) historyMsg(p *principal, category, action string, target, detail 
 // whole record, so that the record is in the central's log instead of
 // nowhere.
 func (c *core) logHistoryFailure(row *models.HistoryItem, err error) {
-	c.logger.Printf("history: %v (operator %q, category %q, action %q, target %q, detail %q)",
+	c.errorf("history: %v (operator %q, category %q, action %q, target %q, detail %q)",
 		err, row.AccountName, row.Category, row.Action, row.Target, row.Detail)
 }
 
@@ -706,6 +712,6 @@ func (c *core) failed(w http.ResponseWriter, r *http.Request, err error) bool {
 
 // internalError logs err and answers 500 without details.
 func (c *core) internalError(w http.ResponseWriter, r *http.Request, err error) {
-	c.logger.Printf("%s %s: %v", r.Method, r.URL.Path, err)
+	c.errorf("%s %s: %v", r.Method, r.URL.Path, err)
 	writeError(w, http.StatusInternalServerError, modules.M("common.internal_error"))
 }

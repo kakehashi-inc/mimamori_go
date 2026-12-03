@@ -32,10 +32,12 @@ type CtlCommandSetsCmd struct {
 
 type CtlCommandSetsListCmd struct {
 	Agent int64 `arg:"" help:"Agent id"`
+	JSON  bool  `help:"Print the answer of the central as JSON"`
 }
 type CtlCommandSetsShowCmd struct {
 	Agent int64 `arg:"" help:"Agent id"`
 	Set   int64 `arg:"" help:"Command set id"`
+	JSON  bool  `help:"Print the answer of the central as JSON"`
 }
 type CtlCommandSetsExportCmd struct {
 	Agent int64 `arg:"" help:"Agent id"`
@@ -72,10 +74,12 @@ type CtlCommandSetsRunsCmd struct {
 	Set    int64 `arg:"" help:"Command set id"`
 	Limit  int   `help:"Maximum rows (1 to 500)" default:"50"`
 	Before int64 `placeholder:"RUN_ID" help:"List only runs older than this run id (the value printed after the table)"`
+	JSON   bool  `help:"Print the answer of the central as JSON"`
 }
 type CtlCommandSetsShowRunCmd struct {
 	Agent int64 `arg:"" help:"Agent id"`
 	RunID int64 `arg:"" name:"run" help:"Run id"`
+	JSON  bool  `help:"Print the answer of the central as JSON"`
 }
 
 func commandSetsPath(agent int64) string {
@@ -83,7 +87,7 @@ func commandSetsPath(agent int64) string {
 }
 
 func (c *CtlCommandSetsListCmd) Run(p *CtlCmd) error {
-	cl, err := p.client()
+	cl, err := p.client(c.JSON)
 	if err != nil {
 		return err
 	}
@@ -91,7 +95,7 @@ func (c *CtlCommandSetsListCmd) Run(p *CtlCmd) error {
 	if err != nil {
 		return err
 	}
-	if p.JSON {
+	if c.JSON {
 		cl.show(out)
 		return nil
 	}
@@ -129,14 +133,14 @@ func commandSetsHeader(m map[string]any) string {
 }
 
 func (c *CtlCommandSetsShowCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "GET", fmt.Sprintf("%s/%d", commandSetsPath(c.Agent), c.Set), nil)
+	return runCtl(p, c.JSON, "GET", fmt.Sprintf("%s/%d", commandSetsPath(c.Agent), c.Set), nil)
 }
 
-// Run of export prints only the definition, with a once time in local time
-// (RFC 3339 with the local offset), so that the output can be edited and
-// given to update. It is JSON with or without --json.
+// Run of export prints only the definition as JSON, with a once time in
+// local time (RFC 3339 with the local offset), so that the output can be
+// edited and given to update.
 func (c *CtlCommandSetsExportCmd) Run(p *CtlCmd) error {
-	cl, err := p.client()
+	cl, err := p.client(false)
 	if err != nil {
 		return err
 	}
@@ -227,7 +231,7 @@ func (c *CtlCommandSetsCreateCmd) Run(p *CtlCmd) error {
 	if err != nil {
 		return err
 	}
-	return runCtl(p, "POST", commandSetsPath(c.Agent), raw)
+	return runCtl(p, false, "POST", commandSetsPath(c.Agent), raw)
 }
 
 func (c *CtlCommandSetsUpdateCmd) Run(p *CtlCmd) error {
@@ -235,15 +239,15 @@ func (c *CtlCommandSetsUpdateCmd) Run(p *CtlCmd) error {
 	if err != nil {
 		return err
 	}
-	return runCtl(p, "PUT", fmt.Sprintf("%s/%d", commandSetsPath(c.Agent), c.Set), raw)
+	return runCtl(p, false, "PUT", fmt.Sprintf("%s/%d", commandSetsPath(c.Agent), c.Set), raw)
 }
 
 func (c *CtlCommandSetsDeleteCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "DELETE", fmt.Sprintf("%s/%d", commandSetsPath(c.Agent), c.Set), nil)
+	return runCtl(p, false, "DELETE", fmt.Sprintf("%s/%d", commandSetsPath(c.Agent), c.Set), nil)
 }
 
 func (c *CtlCommandSetsRunCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "POST", fmt.Sprintf("%s/%d/run", commandSetsPath(c.Agent), c.Set), nil)
+	return runCtl(p, false, "POST", fmt.Sprintf("%s/%d/run", commandSetsPath(c.Agent), c.Set), nil)
 }
 
 // parseImportItems reads SET_ID or SET_ID=NEW_NAME arguments. The id must
@@ -274,7 +278,7 @@ func (c *CtlCommandSetsImportCmd) Run(p *CtlCmd) error {
 	if err != nil {
 		return err
 	}
-	cl, err := p.client()
+	cl, err := p.client(false)
 	if err != nil {
 		return err
 	}
@@ -282,17 +286,13 @@ func (c *CtlCommandSetsImportCmd) Run(p *CtlCmd) error {
 	if err != nil {
 		return err
 	}
-	if p.JSON {
-		cl.show(out)
-		return nil
-	}
 	m, _ := out.(map[string]any)
 	cl.show(m["sets"], "id", "name", "purpose", "schedule_summary", "os_user", "imported_from")
 	return nil
 }
 
 func (c *CtlCommandSetsDiscardCmd) Run(p *CtlCmd) error {
-	return runCtl(p, "DELETE", fmt.Sprintf("/agents/%d/command-requests/%d", c.Agent, c.Request), nil)
+	return runCtl(p, false, "DELETE", fmt.Sprintf("/agents/%d/command-requests/%d", c.Agent, c.Request), nil)
 }
 
 // commandRunsQuery builds the query of the run list. The limit is held
@@ -308,7 +308,7 @@ func commandRunsQuery(limit int, before int64) string {
 }
 
 func (c *CtlCommandSetsRunsCmd) Run(p *CtlCmd) error {
-	cl, err := p.client()
+	cl, err := p.client(c.JSON)
 	if err != nil {
 		return err
 	}
@@ -316,7 +316,7 @@ func (c *CtlCommandSetsRunsCmd) Run(p *CtlCmd) error {
 	if err != nil {
 		return err
 	}
-	if p.JSON {
+	if c.JSON {
 		cl.show(out)
 		return nil
 	}
@@ -376,7 +376,7 @@ func decodeDisplay(v any) (DisplayValue, bool) {
 }
 
 func (c *CtlCommandSetsShowRunCmd) Run(p *CtlCmd) error {
-	cl, err := p.client()
+	cl, err := p.client(c.JSON)
 	if err != nil {
 		return err
 	}
@@ -384,7 +384,7 @@ func (c *CtlCommandSetsShowRunCmd) Run(p *CtlCmd) error {
 	if err != nil {
 		return err
 	}
-	if p.JSON {
+	if c.JSON {
 		cl.show(out)
 		return nil
 	}

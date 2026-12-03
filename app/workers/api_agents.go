@@ -516,7 +516,7 @@ func (c *core) handleIssueToken(w http.ResponseWriter, r *http.Request) {
 		// Undo the token, so no token is left without its agent (the agent
 		// row goes with it).
 		if derr := c.db.Write(func(tx models.Writer) error { return models.DeleteToken(tx, tok.ID) }); derr != nil {
-			c.logger.Printf("token %d: undo after a failed issue: %v", tok.ID, derr)
+			c.errorf("token %d: undo after a failed issue: %v", tok.ID, derr)
 		}
 		c.internalError(w, r, err)
 		return

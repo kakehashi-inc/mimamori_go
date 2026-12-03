@@ -199,7 +199,7 @@ func TestLogOfAnInterruptedRun(t *testing.T) {
 	var logs lockedLog
 	rt, stop, _ := stopRuntime(t, &logs, "true")
 	job := nextCommandJob(rt)
-	rt.Logger.SetOutput(writerFunc(func(p []byte) (int, error) {
+	rt.Logger = bareLogger(writerFunc(func(p []byte) (int, error) {
 		if strings.Contains(string(p), "started (manual") {
 			close(stop)
 		}

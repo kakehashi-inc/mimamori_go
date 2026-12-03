@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
-	"log"
 	"net/http"
 	"os"
 	"os/signal"
@@ -28,7 +27,7 @@ func init() {
 // (startPeriodic), the built-in agent's own flows, and this main flow,
 // which starts everything, waits for the stop signal and stops everything.
 func startCentral() error {
-	logger := log.New(os.Stderr, "", log.LstdFlags)
+	logger := modules.NewLogger(os.Stdout, os.Stderr, modules.LogOptions{})
 	dataDir := modules.DataDir()
 	if err := modules.EnsureDataDir(dataDir); err != nil {
 		return modules.NewExitErrorf(modules.ExitFileIO, "data directory %s: %v", dataDir, err)
@@ -43,7 +42,7 @@ func startCentral() error {
 	running := false
 	defer func() {
 		if running {
-			logger.Printf("stopped")
+			modules.LogInfof(logger, "stopped")
 		}
 	}()
 	dbPath := filepath.Join(dataDir, modules.CentralDBFileName)
@@ -72,11 +71,11 @@ func startCentral() error {
 	// restart. They are recorded at once (under the lock), so that a record
 	// left by a central that was killed is never shown for this one.
 	if err := db.Write(func(tx models.Writer) error { return modules.SaveRunningConfig(tx, cfg) }); err != nil {
-		logger.Printf("recording the start values: %v", err)
+		modules.LogWarnf(logger, "recording the start values: %v", err)
 	}
 	defer func() {
 		if err := db.Write(func(tx models.Writer) error { return modules.ClearRunningConfig(tx) }); err != nil {
-			logger.Printf("clearing the start values: %v", err)
+			modules.LogWarnf(logger, "clearing the start values: %v", err)
 		}
 	}()
 
@@ -136,12 +135,12 @@ func startCentral() error {
 	stopPeriodic := make(chan struct{})
 	waitPeriodic := c.startPeriodic(c.periodicSteps(), stopPeriodic)
 	running = true
-	logger.Printf("%s central %s started: web https://%s, agents and management https://%s",
+	modules.LogInfof(logger, "%s central %s started: web https://%s, agents and management https://%s",
 		modules.AppName, modules.AppVersion, cfg.WebListen, cfg.AgentListen)
 	// Nothing about the built-in agent is logged while it is disabled.
 	builtinEnabled := *c.conf().BuiltinAgent
 	if builtinRunning, _ := c.builtinStatus(); builtinEnabled && !builtinRunning {
-		logger.Printf("built-in agent is not running: %s", c.builtinLogReason())
+		modules.LogWarnf(logger, "built-in agent is not running: %s", c.builtinLogReason())
 	}
 	// Run until a signal, or until a listener fails for good (the library
 	// retries temporary accept errors itself).
@@ -150,12 +149,12 @@ func startCentral() error {
 	case <-sigCh:
 	case err := <-serveErr:
 		failed = err
-		logger.Printf("listener failed: %v", err)
+		modules.LogErrorf(logger, "listener failed: %v", err)
 	}
 	if builtinNow, _ := c.builtinStatus(); builtinNow {
-		logger.Printf("shutting down; the built-in agent ends its running commands and waits for all its workers to finish their units")
+		modules.LogInfof(logger, "shutting down; the built-in agent ends its running commands and waits for all its workers to finish their units")
 	} else {
-		logger.Printf("shutting down")
+		modules.LogInfof(logger, "shutting down")
 	}
 	// Everything is told to stop at the same moment and waited for without
 	// a time limit: the servers stop accepting, close the connections that
@@ -171,7 +170,7 @@ func startCentral() error {
 		go func() {
 			defer stopped.Done()
 			if err := srv.Shutdown(context.Background()); err != nil {
-				logger.Printf("stopping a server: %v", err)
+				modules.LogWarnf(logger, "stopping a server: %v", err)
 			}
 		}()
 	}

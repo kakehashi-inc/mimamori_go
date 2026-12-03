@@ -16,7 +16,7 @@ type CentralCmd struct {
 	Start         CentralStartCmd         `cmd:"" help:"Start the central (browser screens, agent API, management API and the built-in agent)"`
 	Stop          CentralStopCmd          `cmd:"" help:"Stop the running central (sends SIGTERM and waits until it has stopped)"`
 	Status        CentralStatusCmd        `cmd:"" help:"Show whether the central is running (exit code 3 when it is not)"`
-	InitAdmin     CentralInitAdminCmd     `cmd:"" name:"init-admin" help:"Create the first administrator (only while no administrator exists; run on the central host with access to its data directory)"`
+	InitAdmin     CentralInitAdminCmd     `cmd:"" name:"init-admin" help:"Create the first administrator with a generated password, which is shown (only while no administrator exists; run on the central host with access to its data directory)"`
 	ResetPassword CentralResetPasswordCmd `cmd:"" name:"reset-password" help:"Reset an administrator's password (run on the central host with access to its data directory)"`
 	Config        CentralConfigCmd        `cmd:"" help:"Show and change the configuration stored in the central database (run on the central host; also changeable on the settings screen)"`
 }
@@ -85,7 +85,8 @@ func readNewPassword() (string, error) {
 	return p, nil
 }
 
-// CentralInitAdminCmd creates the first administrator.
+// CentralInitAdminCmd creates the first administrator with a password made
+// by GeneratePassword and prints that password.
 type CentralInitAdminCmd struct {
 	Email       string `placeholder:"ADDRESS" help:"E-mail address (the login ID)" required:""`
 	DisplayName string `name:"display-name" placeholder:"NAME" help:"Display name shown on the screens" required:""`
@@ -106,8 +107,8 @@ func (c *CentralInitAdminCmd) Run() error {
 		return err
 	}
 	defer db.Close()
-	// Checked before the password is asked for, and again in the transaction
-	// that creates the account.
+	// Checked before the password is made and hashed, and again in the
+	// transaction that creates the account.
 	n, err := models.CountAdmins(db.Read())
 	if err != nil {
 		return err
@@ -115,10 +116,7 @@ func (c *CentralInitAdminCmd) Run() error {
 	if n > 0 {
 		return NewExitError(ExitArgument, "an administrator already exists; use reset-password or the accounts screen")
 	}
-	p, err := readNewPassword()
-	if err != nil {
-		return err
-	}
+	p := GeneratePassword()
 	hash, err := HashPassword(p)
 	if err != nil {
 		return err
@@ -130,7 +128,7 @@ func (c *CentralInitAdminCmd) Run() error {
 	operator := localOperator()
 	err = db.Write(func(tx models.Writer) error {
 		// Checked again under the write lock: another command may have
-		// created an administrator while the password was typed.
+		// created an administrator since the first check.
 		if n, err := models.CountAdmins(tx); err != nil {
 			return err
 		} else if n > 0 {
@@ -147,6 +145,7 @@ func (c *CentralInitAdminCmd) Run() error {
 		return err
 	}
 	fmt.Printf("Administrator %q created.\n", a.Email)
+	fmt.Printf("Password: %s\n", p)
 	return nil
 }
 

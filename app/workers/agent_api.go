@@ -351,7 +351,7 @@ func (c *core) centralReport(agent *models.Agent, batch *modules.ReportBatch) er
 		}
 	}
 	for _, r := range ignored {
-		c.logger.Printf("%s: run %s of unknown command set %d ignored", c.agentDisplayName(agent), r.runUID, r.setID)
+		c.warnf("%s: run %s of unknown command set %d ignored", c.agentDisplayName(agent), r.runUID, r.setID)
 	}
 	// Part (b), central.db, one transaction that reads the agent row again
 	// and decides from it, so each history row is written together with the
@@ -417,9 +417,9 @@ func (c *core) centralReport(agent *models.Agent, batch *modules.ReportBatch) er
 	c.logRequeued(requeued)
 	switch {
 	case repeated && centralRepeated:
-		c.logger.Printf("report %s of %s was already stored; answered without storing it again", id, c.agentDisplayName(agent))
+		c.infof("report %s of %s was already stored; answered without storing it again", id, c.agentDisplayName(agent))
 	case repeated:
-		c.logger.Printf("report %s of %s was stored in the agent's database only; its part in the central database was stored now", id, c.agentDisplayName(agent))
+		c.infof("report %s of %s was stored in the agent's database only; its part in the central database was stored now", id, c.agentDisplayName(agent))
 	}
 	for _, e := range ended {
 		c.historyMsg(nil, models.HistCommand, "request_expired", c.commandTarget(agent, tdb, e.setID), e.why)

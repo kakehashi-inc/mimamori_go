@@ -3,7 +3,6 @@ package workers
 import (
 	"bufio"
 	"io"
-	"log"
 	"math"
 	"net"
 	"net/http"
@@ -42,7 +41,7 @@ func TestOpenConnPlaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	var logs lockedBuffer
-	l := newProcessConnLimit(log.New(&logs, "", 0))
+	l := newProcessConnLimit(bareLogger(&logs))
 	want := openConnPlaces(rl.Cur)
 	if cap(l.places) != want {
 		t.Fatalf("bound %d for the open file limit %d, want %d", cap(l.places), rl.Cur, want)

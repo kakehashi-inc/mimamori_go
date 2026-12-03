@@ -23,13 +23,14 @@ func isTerminal(fd uintptr) bool {
 var stdin = bufio.NewReader(os.Stdin)
 
 // ReadSecret reads a secret without putting it on the command line: from the
-// terminal with echo turned off, or as the first line of standard input when
-// it is redirected (for example from printf in a pipe, which does not appear
-// in the process list or in the shell history as an argument).
+// terminal with echo turned off, after prompt on standard output, or as the
+// first line of standard input when it is redirected (for example from
+// printf in a pipe, which does not appear in the process list or in the
+// shell history as an argument).
 func ReadSecret(prompt string) (string, error) {
 	fd := os.Stdin.Fd()
 	if isTerminal(fd) {
-		fmt.Fprint(os.Stderr, prompt)
+		fmt.Fprint(os.Stdout, prompt)
 		var old syscall.Termios
 		if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, fd, syscall.TCGETS, uintptr(unsafe.Pointer(&old))); e != 0 {
 			return "", e
@@ -42,7 +43,7 @@ func ReadSecret(prompt string) (string, error) {
 		}
 		defer func() {
 			_, _, _ = syscall.Syscall(syscall.SYS_IOCTL, fd, syscall.TCSETS, uintptr(unsafe.Pointer(&old)))
-			fmt.Fprintln(os.Stderr)
+			fmt.Fprintln(os.Stdout)
 		}()
 	}
 	line, err := stdin.ReadString('\n')

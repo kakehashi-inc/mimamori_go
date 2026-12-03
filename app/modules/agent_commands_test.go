@@ -3,7 +3,6 @@ package modules
 import (
 	"encoding/json"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -1523,12 +1522,12 @@ func TestCommandNotEndedHoldsSet(t *testing.T) {
 	tr.resp.CommandRequests = manualRequests(1, 1, 1)
 	var logged []string
 	var logMu sync.Mutex
-	rt.Logger = log.New(writerFunc(func(b []byte) (int, error) {
+	rt.Logger = bareLogger(writerFunc(func(b []byte) (int, error) {
 		logMu.Lock()
 		defer logMu.Unlock()
 		logged = append(logged, string(b))
 		return len(b), nil
-	}), "", 0)
+	}))
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	go func() {

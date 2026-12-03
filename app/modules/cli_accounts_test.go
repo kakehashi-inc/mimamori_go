@@ -1,9 +1,15 @@
 package modules
 
 import (
+	"bufio"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/alecthomas/kong"
+
+	"mimamori/app/models"
 )
 
 // The account commands take the e-mail address and the display name.
@@ -79,5 +85,43 @@ func TestAccountCommandArguments(t *testing.T) {
 		if _, err := p.Parse(args); err == nil {
 			t.Errorf("%v: --display-name must be required", args)
 		}
+	}
+}
+
+// central init-admin reads nothing from standard input: it makes the
+// password, stores its hash and prints it on the line after the one that
+// names the administrator.
+func TestInitAdminGeneratesPassword(t *testing.T) {
+	MigrationsFS = os.DirFS("../..")
+	dir := t.TempDir()
+	prevDir := dataDirOverride
+	SetDataDir(dir)
+	prevStdin := stdin
+	t.Cleanup(func() { SetDataDir(prevDir); stdin = prevStdin })
+	stdin = bufio.NewReader(strings.NewReader("Typed-pass-123\n"))
+
+	out, err := workersOutput(t, (&CentralInitAdminCmd{Email: "root@example.com", DisplayName: "Root", Language: "auto"}).Run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, pw, _ := strings.Cut(out, "Password: ")
+	pw, end := strings.CutSuffix(pw, "\n")
+	if head != "Administrator \"root@example.com\" created.\n" || !end || len(pw) != 26 || ValidatePassword(pw) != nil {
+		t.Fatalf("output %q", out)
+	}
+	if rest, _ := stdin.ReadString('\n'); rest != "Typed-pass-123\n" {
+		t.Fatalf("standard input was read: %q left", rest)
+	}
+	db, err := OpenSQLite(filepath.Join(dir, CentralDBFileName), SchemaCentral)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a, err := models.GetAccountByEmail(db.Read(), "root@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Role != models.RoleAdmin || !VerifyPassword(a.PasswordHash, pw) {
+		t.Fatalf("the stored administrator does not have the printed password: %+v", a)
 	}
 }

@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"math/big"
 	"net"
 	"net/http"
@@ -254,7 +253,7 @@ func TestSilenceMessages(t *testing.T) {
 	}
 
 	var logged strings.Builder
-	rt := &AgentRuntime{Logger: log.New(&logged, "", 0)}
+	rt := &AgentRuntime{Logger: bareLogger(&logged)}
 	cut := &sentError{&net.OpError{Op: "read", Net: "tcp", Err: os.ErrDeadlineExceeded}}
 	rt.logConnectionError("report", cut)
 	rt.logConnectionError("sync", cut)

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -58,7 +57,7 @@ func TestDefinitionsLargerThanRequestBody(t *testing.T) {
 	}
 	db := agentLocalDB(t)
 	var logs lockedBuffer
-	rt := modules.NewAgentRuntime(db, transport(), log.New(&logs, "", 0))
+	rt := modules.NewAgentRuntime(db, transport(), bareLogger(&logs))
 	stop, quit := make(chan struct{}), make(chan struct{})
 	defer close(quit)
 	go func() {
@@ -80,7 +79,7 @@ func TestDefinitionsLargerThanRequestBody(t *testing.T) {
 	rt.Run(stop)
 	// The stop cuts the requests of the transport Run used: the round of
 	// the next start sends what is left.
-	modules.NewAgentRuntime(db, transport(), log.New(&logs, "", 0)).Round()
+	modules.NewAgentRuntime(db, transport(), bareLogger(&logs)).Round()
 	if stored := models.GetLocalState(db.Read(), modules.StateCommandDefinitions); len(stored) <= modules.MaxRequestBody {
 		t.Fatalf("stored definitions: %d bytes; log: %s", len(stored), logs.String())
 	}

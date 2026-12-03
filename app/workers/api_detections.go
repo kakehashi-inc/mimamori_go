@@ -129,7 +129,7 @@ func (c *core) handleListDetections(w http.ResponseWriter, r *http.Request) {
 				c.internalError(w, r, err)
 				return
 			}
-			c.logger.Printf("target database of agent %d: %v", a.ID, err)
+			c.warnf("target database of agent %d: %v", a.ID, err)
 			continue
 		}
 		list, n, err := models.ListDetections(tdb.Read(), f, offset+limit)
@@ -419,12 +419,12 @@ func (c *core) applySuppression(s *models.Suppression) int {
 func (c *core) releaseSuppression(s *models.Suppression) int {
 	agents, err := models.ListAgents(c.db.Read())
 	if err != nil {
-		c.logger.Printf("release suppression %d: %v", s.ID, err)
+		c.errorf("release suppression %d: %v", s.ID, err)
 		return 0
 	}
 	sups, err := models.ListSuppressions(c.db.Read())
 	if err != nil {
-		c.logger.Printf("release suppression %d: %v", s.ID, err)
+		c.errorf("release suppression %d: %v", s.ID, err)
 		return 0
 	}
 	n := 0
@@ -438,7 +438,7 @@ func (c *core) releaseSuppression(s *models.Suppression) int {
 		}
 		released, err := c.releaseSuppressionOf(tdb, a.ID, s.ID, sups)
 		if err != nil {
-			c.logger.Printf("release suppression %d: agent %d: %v", s.ID, a.ID, err)
+			c.errorf("release suppression %d: agent %d: %v", s.ID, a.ID, err)
 			continue
 		}
 		n += released

@@ -38,13 +38,14 @@ type outbox struct {
 	// limit is the bound of the queued command set reports
 	// (MaxOutboxCommandBytes, or the test value).
 	limit int64
-	// logf writes the agent's log lines about dropped content.
-	logf func(format string, a ...any)
+	// warnf and errorf write the agent's log lines at the levels Warn and
+	// Error: failures that are tried again, and dropped content.
+	warnf, errorf func(format string, a ...any)
 }
 
 // newOutbox returns the outbox of the local database db.
-func newOutbox(db *DB, logf func(format string, a ...any)) *outbox {
-	return &outbox{db: db, limit: MaxOutboxCommandBytes, logf: logf}
+func newOutbox(db *DB, warnf, errorf func(format string, a ...any)) *outbox {
+	return &outbox{db: db, limit: MaxOutboxCommandBytes, warnf: warnf, errorf: errorf}
 }
 
 // queue stores a report about command sets: it is inserted and the limit of
@@ -103,9 +104,9 @@ func (o *outbox) logLimit(err error, over bool, dropped int) {
 		return
 	}
 	if dropped > 0 {
-		o.logf("report storage limit reached: dropped %d command set report(s)", dropped)
+		o.errorf("report storage limit reached: dropped %d command set report(s)", dropped)
 	} else {
-		o.logf("report storage limit reached: dropped the console output of queued command set results")
+		o.errorf("report storage limit reached: dropped the console output of queued command set results")
 	}
 }
 
@@ -199,7 +200,7 @@ type outboxBatch struct {
 func (o *outbox) flush(tr AgentTransport, stopping bool, onError func(error)) {
 	batch, items, err := o.takeBatch()
 	if err != nil {
-		o.logf("report: forming the batch of the queued items failed (nothing was sent; the next round tries again): %v", err)
+		o.warnf("report: forming the batch of the queued items failed (nothing was sent; the next round tries again): %v", err)
 		return
 	}
 	batch.Stopping = stopping
@@ -215,7 +216,7 @@ func (o *outbox) flush(tr AgentTransport, stopping bool, onError func(error)) {
 		}
 		return models.DeleteLocalState(tx, stateOutboxBatch)
 	}); err != nil {
-		o.logf("report %s was stored by the central, but removing its items from the queue failed (it is sent again and stored once): %v",
+		o.warnf("report %s was stored by the central, but removing its items from the queue failed (it is sent again and stored once): %v",
 			batch.ReportID, err)
 	}
 }

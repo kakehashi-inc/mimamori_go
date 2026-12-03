@@ -215,7 +215,7 @@ func (c *core) authenticateAgent(r *http.Request) (*models.Token, *models.Agent,
 		if err != nil {
 			// The record goes to the log instead of nowhere (as
 			// logHistoryFailure does for the other history rows).
-			c.logger.Printf("history: %v (category %q, action %q, target %q, remote address %q)",
+			c.errorf("history: %v (category %q, action %q, target %q, remote address %q)",
 				err, models.HistRejected, reason, target, remoteHost(r.RemoteAddr))
 		}
 		return nil, nil, errAgentAuth

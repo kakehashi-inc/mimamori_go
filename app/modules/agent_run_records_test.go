@@ -3,7 +3,7 @@ package modules
 import (
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -295,7 +295,7 @@ func (l *lockedLog) String() string {
 	return l.b.String()
 }
 
-func (l *lockedLog) logger() *log.Logger { return log.New(l, "", 0) }
+func (l *lockedLog) logger() *slog.Logger { return bareLogger(l) }
 
 // TestInterruptedRecordWrittenAgain: a run found unfinished at the start
 // whose interrupted record cannot be stored is written again (with the wait

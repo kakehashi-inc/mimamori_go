@@ -2,7 +2,6 @@ package workers
 
 import (
 	"fmt"
-	"log"
 	"strconv"
 	"strings"
 	"sync"
@@ -138,7 +137,7 @@ func TestPeriodicNoDoubleRun(t *testing.T) {
 func TestPeriodicPanic(t *testing.T) {
 	e := newTestEnv(t)
 	logs := &syncWriter{}
-	e.c.logger = log.New(logs, "", 0)
+	e.c.logger = bareLogger(logs)
 	var booms, calm atomic.Int64
 	steps := []periodicStep{
 		{name: "boom", every: 30 * time.Millisecond, run: func(time.Time) {
@@ -276,7 +275,7 @@ func rowsCount(t *testing.T, db *modules.DB, query string, args ...any) int {
 func TestTokenExpiryAtomic(t *testing.T) {
 	e := newTestEnv(t)
 	logs := &syncWriter{}
-	e.c.logger = log.New(logs, "", 0)
+	e.c.logger = bareLogger(logs)
 	e.admin("POST", "/tokens", map[string]any{"name": "short"})
 	now := time.Now()
 	last := now.Add(-time.Hour).Unix()
@@ -312,7 +311,7 @@ func TestTokenExpiryAtomic(t *testing.T) {
 func TestNotifySentButNotMarked(t *testing.T) {
 	e := newTestEnv(t)
 	logs := &syncWriter{}
-	e.c.logger = log.New(logs, "", 0)
+	e.c.logger = bareLogger(logs)
 	mb := useMailbox(e)
 	e.admin("PUT", "/accounts/1/notify", map[string]any{"notify": true})
 	reportAlert(t, e, "curl a")
@@ -402,7 +401,7 @@ func TestCertificateSwitchAtomic(t *testing.T) {
 func TestRetentionLogsFailures(t *testing.T) {
 	e := newTestEnv(t)
 	logs := &syncWriter{}
-	e.c.logger = log.New(logs, "", 0)
+	e.c.logger = bareLogger(logs)
 	tok, other, otherDB := commandAgent(t, e, "host-failing")
 	syncAgent(t, e, tok, "")
 	reportAgent(t, e, tok, modules.ReportRequest{Detections: []modules.DetectionReport{{Type: "exec", Category: "alert", OSUser: "u", Exe: "/bin/x", Target: "x"}}})

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,6 +17,12 @@ import (
 	"mimamori/app/models"
 	"mimamori/app/modules"
 )
+
+// bareLogger returns a logger that writes the messages of every level to w,
+// without time and level (as the tests read them).
+func bareLogger(w io.Writer) *slog.Logger {
+	return modules.NewLogger(w, w, modules.LogOptions{Bare: true})
+}
 
 type testEnv struct {
 	t      *testing.T
@@ -41,7 +47,7 @@ func newTestEnv(t *testing.T) *testEnv {
 		t.Fatalf("open db: %v", err)
 	}
 	cfg := modules.DefaultCentralConfig()
-	c := newCore(db, cfg, dir, log.New(io.Discard, "", 0))
+	c := newCore(db, cfg, dir, bareLogger(io.Discard))
 	t.Cleanup(func() { c.closeTargets(); db.Close() })
 	c.spaFS = fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>shell</title>")}}
 	if err := c.ensureServerKey(); err != nil {

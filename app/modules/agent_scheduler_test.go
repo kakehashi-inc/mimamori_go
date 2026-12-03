@@ -2,7 +2,6 @@ package modules
 
 import (
 	"bytes"
-	"log"
 	"math"
 	"strings"
 	"sync"
@@ -399,7 +398,7 @@ func TestSchedulerNoBusyRetry(t *testing.T) {
 	rt.recordRetry = 100 * time.Millisecond
 	var logBuf bytes.Buffer
 	var logMu sync.Mutex
-	rt.Logger = log.New(lockedWriter{&logMu, &logBuf}, "", 0)
+	rt.Logger = bareLogger(lockedWriter{&logMu, &logBuf})
 	d := testSet(1, PurposeRunOnly, "true")
 	d.RunMode = RunModeSchedule
 	d.Schedule = &CommandSchedule{Kind: ScheduleDaily, Time: "00:00"}

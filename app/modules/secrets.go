@@ -141,6 +141,13 @@ func VerifyPassword(hash, password string) bool {
 	return subtle.ConstantTimeCompare(got, want) == 1
 }
 
+// GeneratePassword returns a new random password: the 26 characters of
+// crypto/rand.Text (128 random bits in the base32 alphabet A-Z, 2-7), which
+// ValidatePassword accepts.
+func GeneratePassword() string {
+	return rand.Text()
+}
+
 // ValidatePassword enforces the password policy.
 func ValidatePassword(p string) error {
 	if len([]rune(p)) < MinPasswordLength {

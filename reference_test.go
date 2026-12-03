@@ -127,8 +127,8 @@ func parseSynopsis(rest string, boolFlag func(string) bool) referenceUsage {
 }
 
 // The command references name every command of the program once, and for
-// each command the flags of its --help (besides --help, --data-dir and
-// --json) and as many arguments; a flag without a default shows the same
+// each command the flags of its --help (besides --help and --data-dir) and
+// as many arguments; a flag without a default shows the same
 // placeholder in --help as in the references, and a list flag shows the
 // repetition.
 func TestCommandReferencesMatchTheParser(t *testing.T) {

@@ -20,6 +20,25 @@ mimamori detects operations performed with the privileges of selected OS users o
 - auditd running on each monitored host (on the central host, only for the built-in agent)
 - An SMTP server for notifications
 
+### Getting started
+
+On the central host, set the server name, create the first administrator and start the central:
+
+```bash
+./mimamori central config set server_names central.example.com
+./mimamori central init-admin --email admin@example.com --display-name Admin
+./mimamori central start
+```
+
+Open `https://<central>:9580` in a browser, log in with the password printed by `central init-admin`, create a monitoring rule and issue a token.
+
+On each monitored host, register the agent and start it. `agent init` asks for the value of the token.
+
+```bash
+./mimamori agent init --central-host central.example.com
+./mimamori agent start
+```
+
 ### Start and stop
 
 See the [command reference](Documents/CommandReference.md) for how to use each command.
